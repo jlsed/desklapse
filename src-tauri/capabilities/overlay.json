@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "region-overlay",
+  "description": "Minimal capability for live region snipping overlay windows",
+  "windows": ["region-overlay-*"],
+  "permissions": ["core:default"]
+}
