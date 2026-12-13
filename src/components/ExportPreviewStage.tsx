@@ -4,10 +4,8 @@ import {
   ChevronRight,
   Film,
   FolderOpen,
-  Minus,
   Pause,
   Play,
-  Plus,
   RotateCcw,
 } from "lucide-react";
 import {
@@ -28,6 +26,10 @@ interface ExportPreviewStageProps {
   trimLocked: boolean;
   timestampOverlayEnabled?: boolean;
   timestampFormat?: ExportTimestampFormat;
+  encodingMode?: boolean;
+  encodingHeaderLeft?: string;
+  encodingHeaderRight?: string;
+  encodingProgressPct?: number;
   onChangeIndex: (nextIndex: number) => void;
   onChangeTrim: (nextStart: number, nextEnd: number) => void;
   onBrowseFolder: () => void;
@@ -49,6 +51,10 @@ export function ExportPreviewStage({
   trimLocked,
   timestampOverlayEnabled = false,
   timestampFormat = "dateTime",
+  encodingMode = false,
+  encodingHeaderLeft,
+  encodingHeaderRight,
+  encodingProgressPct = 0,
   onChangeIndex,
   onChangeTrim,
   onBrowseFolder,
@@ -80,13 +86,19 @@ export function ExportPreviewStage({
   const selectedFrameCount =
     frameCount > 0 ? safeTrimEnd - safeTrimStart + 1 : 0;
 
-  // Reset flipbook playback when switching source/track or when track has <= 1 frame.
+  // Reset flipbook playback when switching source/track or entering active encoding mode.
   useEffect(() => {
     setPlaying(false);
     setHasFrame(false);
     setDecodedDims(null);
     setPreviewError(null);
   }, [sourceInfo?.sourceDir, activeTrack?.id]);
+
+  useEffect(() => {
+    if (encodingMode) {
+      setPlaying(false);
+    }
+  }, [encodingMode]);
 
   // Fetch & render the scrubbed frame using monotonic sequence cancellation.
   useEffect(() => {
@@ -243,7 +255,7 @@ export function ExportPreviewStage({
     return null;
   }, [decodedDims, activeTrack]);
 
-  // Compute dynamic fit zoom percentage matching OBS studio behavior.
+  // Compute dynamic fit zoom percentage.
   useEffect(() => {
     const el = viewportRef.current;
     if (!el || !displayDimensions) {
@@ -253,8 +265,8 @@ export function ExportPreviewStage({
 
     const computeFit = () => {
       const rect = el.getBoundingClientRect();
-      const availW = Math.max(1, rect.width - 24);
-      const availH = Math.max(1, rect.height - 24);
+      const availW = Math.max(1, rect.width - 20);
+      const availH = Math.max(1, rect.height - 20);
       const ratio = Math.min(
         availW / Math.max(1, displayDimensions.width),
         availH / Math.max(1, displayDimensions.height),
@@ -275,18 +287,8 @@ export function ExportPreviewStage({
   const displayedZoomPct =
     scaleMode === "fit" ? (fitZoomPct ?? 100) : manualZoomPct;
 
-  const handleZoomStep = (direction: -1 | 1) => {
-    const base = scaleMode === "fit" ? (fitZoomPct ?? 100) : manualZoomPct;
-    const next =
-      direction < 0
-        ? Math.max(25, Math.floor((base - 1) / 25) * 25)
-        : Math.min(200, Math.ceil((base + 1) / 25) * 25);
-    setScaleMode("manual");
-    setManualZoomPct(next);
-  };
-
   const canvasStyle =
-    scaleMode === "manual" && displayDimensions
+    !encodingMode && scaleMode === "manual" && displayDimensions
       ? {
           width: `${Math.max(1, Math.round((displayDimensions.width * manualZoomPct) / 100))}px`,
           height: `${Math.max(1, Math.round((displayDimensions.height * manualZoomPct) / 100))}px`,
@@ -300,21 +302,39 @@ export function ExportPreviewStage({
   const trimStartPct = maxIndex > 0 ? (safeTrimStart / maxIndex) * 100 : 0;
   const trimEndPct = maxIndex > 0 ? (safeTrimEnd / maxIndex) * 100 : 100;
   const isTrimmed = frameCount > 0 && (safeTrimStart > 0 || safeTrimEnd < maxIndex);
+  const clampedEncodeRatio = Math.min(1, Math.max(0, (encodingProgressPct ?? 0) / 100));
+  const playheadPct = encodingMode
+    ? trimStartPct + (trimEndPct - trimStartPct) * clampedEncodeRatio
+    : maxIndex > 0
+      ? (safeIndex / maxIndex) * 100
+      : 0;
 
   return (
-    <div className="flex min-h-[180px] flex-1 flex-col overflow-hidden bg-[#07090c]">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#060608]">
+      {encodingMode && (
+        <header className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-elevated px-3 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+          <span className="truncate text-ink">
+            {encodingHeaderLeft ?? "Encoding Preview"}
+          </span>
+          {encodingHeaderRight && (
+            <span className="shrink-0 font-mono text-ink tabular-nums">
+              {encodingHeaderRight}
+            </span>
+          )}
+        </header>
+      )}
+
       {/* Preview Viewport */}
       <div
         ref={viewportRef}
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-3"
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#060608] p-2.5"
       >
-        {/* Top-Left Frame HUD */}
-        {activeTrack && frameCount > 0 && (
-          <div className="pointer-events-none absolute top-2.5 left-3 z-10 flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded bg-canvas/85 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-ink uppercase ring-1 ring-border/80 backdrop-blur-xs">
+        {!encodingMode && activeTrack && frameCount > 0 && (
+          <div className="pointer-events-none absolute top-2 left-2.5 z-10 flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded bg-canvas/85 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-ink-muted uppercase ring-1 ring-border/80 backdrop-blur-xs">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  playing ? "animate-pulse bg-accent-hover" : "bg-ok"
+                  playing ? "animate-pulse bg-accent" : "bg-ok"
                 }`}
               />
               {playing ? "Flipbook" : "Scrub"} · {safeIndex + 1}/{frameCount}
@@ -322,36 +342,30 @@ export function ExportPreviewStage({
           </div>
         )}
 
-        {/* Top-Right Resolution & Mixed Size HUD */}
-        {activeTrack && activeTrack.width > 0 && activeTrack.height > 0 && (
-          <div className="pointer-events-none absolute top-2.5 right-3 z-10 flex items-center gap-1.5">
-            {activeTrack.hasVariableDimensions && (
-              <span className="rounded bg-amber-950/85 px-2 py-0.5 font-mono text-[10px] text-amber-200 ring-1 ring-warn/40 backdrop-blur-xs">
-                Mixed sizes · auto-padded
-              </span>
-            )}
-            <span className="rounded bg-canvas/85 px-2 py-0.5 font-mono text-[10px] text-ink-muted ring-1 ring-border/80 backdrop-blur-xs">
-              {activeTrack.width}×{activeTrack.height}
+        {activeTrack && activeTrack.hasVariableDimensions && (
+          <div className="pointer-events-none absolute top-2 right-2.5 z-10 flex items-center gap-1.5">
+            <span className="rounded bg-amber-950/85 px-2 py-0.5 font-mono text-[10px] text-amber-200 ring-1 ring-warn/40 backdrop-blur-xs">
+              Mixed sizes · auto-padded
             </span>
           </div>
         )}
 
         {loadingSource ? (
           <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-border bg-surface/60 px-6 py-8 text-center">
-            <Film className="h-7 w-7 animate-pulse text-accent-hover" aria-hidden="true" />
+            <Film className="h-7 w-7 animate-pulse text-ink" aria-hidden="true" />
             <p className="text-xs font-medium text-ink-muted">
               Scanning captured frames...
             </p>
           </div>
         ) : !sourceInfo ? (
           <div className="flex max-w-sm flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface/70 px-6 py-6 text-center">
-            <Film className="h-7 w-7 text-accent-hover" aria-hidden="true" />
+            <Film className="h-7 w-7 text-ink" aria-hidden="true" />
             <div>
               <p className="text-xs font-semibold text-ink">
                 No capture source selected
               </p>
               <p className="mt-1 text-[11px] text-ink-muted">
-                Pick a recorded session from Sessions &amp; Source or browse any folder of JPG/PNG frames.
+                Pick a recorded session from Source &amp; Tracks or browse any folder of JPG/PNG frames.
               </p>
             </div>
             <button
@@ -375,8 +389,10 @@ export function ExportPreviewStage({
           </div>
         ) : (
           <div
-            className={`relative flex items-center justify-center overflow-hidden rounded-sm border border-border-strong bg-black shadow-xl ${
-              scaleMode === "fit" ? "max-h-full max-w-full" : "shrink-0"
+            className={`relative flex items-center justify-center overflow-hidden rounded-[5px] border border-border-strong bg-black shadow-2xl ${
+              encodingMode || scaleMode === "fit"
+                ? "max-h-full max-w-full"
+                : "shrink-0"
             }`}
             style={canvasStyle}
           >
@@ -386,7 +402,7 @@ export function ExportPreviewStage({
               aria-label="Export frame preview"
               className={
                 hasFrame && !fallbackImgUrl
-                  ? scaleMode === "fit"
+                  ? encodingMode || scaleMode === "fit"
                     ? "block max-h-full max-w-full object-contain"
                     : "block h-full w-full object-contain"
                   : "hidden"
@@ -398,7 +414,7 @@ export function ExportPreviewStage({
                 src={fallbackImgUrl}
                 alt="Export frame preview"
                 className={
-                  scaleMode === "fit"
+                  encodingMode || scaleMode === "fit"
                     ? "block max-h-full max-w-full object-contain"
                     : "block h-full w-full object-contain"
                 }
@@ -408,7 +424,7 @@ export function ExportPreviewStage({
             {hasFrame && timestampOverlayEnabled && previewTimestamp && (
               <div
                 data-testid="export-preview-timestamp"
-                className="pointer-events-none absolute right-2 bottom-2 z-10 rounded-xs bg-black/65 px-2 py-0.5 font-mono text-[11px] font-medium tracking-tight text-white shadow-sm ring-1 ring-white/10"
+                className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 rounded-[3px] border border-white/15 bg-black/75 px-2 py-0.5 font-mono text-[10.5px] font-semibold tracking-tight text-white shadow-sm"
               >
                 {previewTimestamp}
               </div>
@@ -426,21 +442,60 @@ export function ExportPreviewStage({
         )}
 
         {previewError && (
-          <div className="pointer-events-none absolute right-3 bottom-2.5 z-10 rounded bg-rec-soft/90 px-2.5 py-1 text-[11px] text-red-200 ring-1 ring-rec/40">
+          <div className="pointer-events-none absolute right-3 bottom-2.5 z-10 rounded bg-rec-soft px-2.5 py-1 text-[11px] text-red-200 ring-1 ring-rec/40">
             Preview error: {previewError}
           </div>
         )}
       </div>
 
-      {/* Frame Scrubber & In/Out Trim Bar */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-t border-border/80 bg-canvas px-3 py-1.5 text-[11px]">
-        <div className="flex items-center gap-2">
+      {/* Bottom Scrubber / Trim Bar */}
+      {encodingMode ? (
+        <div className="flex h-[38px] shrink-0 items-center gap-2.5 border-t border-border bg-canvas px-2.5">
+          <span className="shrink-0 font-mono text-[10px] text-ink-muted tabular-nums">
+            Trim Locked:{" "}
+            {frameCount > 0
+              ? `${(safeTrimStart + 1).toLocaleString()} → ${(safeTrimEnd + 1).toLocaleString()}`
+              : "—"}
+          </span>
+
+          <div className="relative h-[18px] min-w-[100px] flex-1 overflow-hidden rounded border border-border bg-surface-elevated">
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 left-0 bg-canvas/75"
+              style={{ width: `${trimStartPct}%` }}
+            />
+            <div
+              className="pointer-events-none absolute top-0 right-0 bottom-0 bg-canvas/75"
+              style={{ width: `${Math.max(0, 100 - trimEndPct)}%` }}
+            />
+            {frameCount > 0 && (
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 border-x-2 border-ink bg-white/12"
+                style={{
+                  left: `${trimStartPct}%`,
+                  width: `${Math.max(0.5, trimEndPct - trimStartPct)}%`,
+                }}
+              />
+            )}
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_6px_rgba(255,255,255,0.85)]"
+              style={{ left: `calc(${playheadPct}% - 1px)` }}
+            >
+              <span className="absolute top-0 -left-[3px] h-[5px] w-2 rounded-[1px] bg-ink" />
+            </div>
+          </div>
+
+          <span className="shrink-0 font-mono text-[10px] font-semibold text-ink tabular-nums">
+            {selectedFrameCount.toLocaleString()}f
+          </span>
+        </div>
+      ) : (
+        <div className="flex min-h-[40px] shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-canvas px-2.5 py-1.5 text-[10.5px]">
           <button
             type="button"
             disabled={frameCount <= 1}
             onClick={() => setPlaying((p) => !p)}
             aria-label={playing ? "Pause flipbook preview" : "Play flipbook preview"}
-            className="inline-flex h-6 items-center gap-1 rounded border border-border-strong bg-surface-elevated px-2 text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
+            className="inline-flex h-[26px] items-center gap-1 rounded-[5px] border border-border-strong bg-surface-elevated px-2 font-semibold text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
           >
             {playing ? (
               <Pause className="h-3 w-3" aria-hidden="true" />
@@ -458,24 +513,38 @@ export function ExportPreviewStage({
               onChangeIndex(Math.max(0, safeIndex - 1));
             }}
             aria-label="Previous frame"
-            className="flex h-6 w-6 items-center justify-center rounded border border-border-strong bg-surface-elevated text-ink-muted hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+            className="flex h-[26px] w-[26px] items-center justify-center rounded-[5px] border border-border-strong bg-surface-elevated text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
 
-          {/* Scrubber Track with Highlighted Trim Range */}
-          <div className="relative flex flex-1 items-center">
-            <div className="pointer-events-none absolute inset-x-0 h-1.5 rounded-full bg-surface-elevated">
-              {frameCount > 0 && (
-                <div
-                  className="absolute top-0 bottom-0 rounded-full bg-accent/60"
-                  style={{
-                    left: `${trimStartPct}%`,
-                    width: `${Math.max(0.5, trimEndPct - trimStartPct)}%`,
-                  }}
-                />
-              )}
-            </div>
+          {/* Visual Monochrome Trim Track + Accessible Range Scrubber */}
+          <div className="relative h-[18px] min-w-[120px] flex-1 overflow-hidden rounded border border-border bg-surface-elevated">
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 left-0 bg-canvas/75"
+              style={{ width: `${trimStartPct}%` }}
+            />
+            <div
+              className="pointer-events-none absolute top-0 right-0 bottom-0 bg-canvas/75"
+              style={{ width: `${Math.max(0, 100 - trimEndPct)}%` }}
+            />
+            {frameCount > 0 && (
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 border-x-2 border-ink bg-white/12"
+                style={{
+                  left: `${trimStartPct}%`,
+                  width: `${Math.max(0.5, trimEndPct - trimStartPct)}%`,
+                }}
+              />
+            )}
+            {frameCount > 0 && (
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_6px_rgba(255,255,255,0.85)]"
+                style={{ left: `calc(${playheadPct}% - 1px)` }}
+              >
+                <span className="absolute top-0 -left-[3px] h-[5px] w-2 rounded-[1px] bg-ink" />
+              </div>
+            )}
             <input
               type="range"
               aria-label="Frame scrubber"
@@ -487,7 +556,7 @@ export function ExportPreviewStage({
                 setPlaying(false);
                 onChangeIndex(Number.parseInt(e.target.value, 10) || 0);
               }}
-              className="relative z-10 w-full cursor-pointer accent-accent disabled:cursor-default disabled:opacity-40"
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
             />
           </div>
 
@@ -499,160 +568,116 @@ export function ExportPreviewStage({
               onChangeIndex(Math.min(maxIndex, safeIndex + 1));
             }}
             aria-label="Next frame"
-            className="flex h-6 w-6 items-center justify-center rounded border border-border-strong bg-surface-elevated text-ink-muted hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+            className="flex h-[26px] w-[26px] items-center justify-center rounded-[5px] border border-border-strong bg-surface-elevated text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
 
-          <span className="min-w-[8ch] text-right font-mono text-[10px] tabular-nums text-ink-muted">
-            {frameCount > 0 ? `${safeIndex + 1} / ${frameCount}` : "0 / 0"}
-          </span>
-        </div>
+          <button
+            type="button"
+            disabled={trimLocked || frameCount === 0}
+            onClick={() => {
+              const nextStart = safeIndex;
+              const nextEnd = Math.max(nextStart, safeTrimEnd);
+              onChangeTrim(nextStart, nextEnd);
+            }}
+            className="h-[26px] rounded-[5px] border border-border-strong bg-surface-elevated px-2 font-semibold text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
+          >
+            Set In
+          </button>
 
-        {/* Zoom & In/Out Trim Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Zoom out export preview"
-              onClick={() => handleZoomStep(-1)}
-              disabled={!displayDimensions}
-              className="flex h-5 w-5 items-center justify-center rounded border border-border-strong bg-surface-elevated text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-            >
-              <Minus className="h-3 w-3" aria-hidden="true" />
-            </button>
+          <button
+            type="button"
+            disabled={trimLocked || frameCount === 0}
+            onClick={() => {
+              const nextEnd = safeIndex;
+              const nextStart = Math.min(safeTrimStart, nextEnd);
+              onChangeTrim(nextStart, nextEnd);
+            }}
+            className="h-[26px] rounded-[5px] border border-border-strong bg-surface-elevated px-2 font-semibold text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
+          >
+            Set Out
+          </button>
 
-            <span className="min-w-[3ch] text-center font-mono text-[10px] tabular-nums text-ink-muted">
-              {displayedZoomPct}%
-            </span>
-
-            <button
-              type="button"
-              aria-label="Zoom in export preview"
-              onClick={() => handleZoomStep(1)}
-              disabled={!displayDimensions}
-              className="flex h-5 w-5 items-center justify-center rounded border border-border-strong bg-surface-elevated text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" />
-            </button>
-
-            <select
-              aria-label="Export preview scale mode"
-              value={scaleMode === "fit" ? "fit" : String(manualZoomPct)}
+          <div className="flex items-center gap-1 font-mono text-[10px] text-ink-muted">
+            <span>In</span>
+            <input
+              type="number"
+              aria-label="Trim start frame"
+              min={1}
+              max={Math.max(1, safeTrimEnd + 1)}
+              disabled={trimLocked || frameCount === 0}
+              value={frameCount > 0 ? safeTrimStart + 1 : 0}
               onChange={(e) => {
-                const val = e.target.value;
-                if (val === "fit") {
-                  setScaleMode("fit");
-                } else {
-                  setScaleMode("manual");
-                  setManualZoomPct(Number.parseInt(val, 10) || 100);
-                }
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (!Number.isFinite(parsed)) return;
+                const zeroBased = Math.min(
+                  safeTrimEnd,
+                  Math.max(0, parsed - 1),
+                );
+                onChangeTrim(zeroBased, safeTrimEnd);
               }}
-              className="rounded border border-border-strong bg-surface-elevated px-1.5 py-0.5 text-[10px] text-ink focus:border-accent focus:outline-none"
-            >
-              <option value="fit">Scale to Window</option>
-              {ZOOM_STEPS.map((pct) => (
-                <option key={pct} value={String(pct)}>
-                  {pct}%
-                </option>
-              ))}
-            </select>
+              className="h-[26px] w-12 rounded-[5px] border border-border-strong bg-surface-elevated px-1.5 text-center font-mono text-[10px] text-ink tabular-nums focus:border-accent focus:outline-none disabled:opacity-40"
+            />
+            <span>·</span>
+            <span>Out</span>
+            <input
+              type="number"
+              aria-label="Trim end frame"
+              min={frameCount > 0 ? safeTrimStart + 1 : 0}
+              max={Math.max(1, frameCount)}
+              disabled={trimLocked || frameCount === 0}
+              value={frameCount > 0 ? safeTrimEnd + 1 : 0}
+              onChange={(e) => {
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (!Number.isFinite(parsed)) return;
+                const zeroBased = Math.max(
+                  safeTrimStart,
+                  Math.min(maxIndex, parsed - 1),
+                );
+                onChangeTrim(safeTrimStart, zeroBased);
+              }}
+              className="h-[26px] w-12 rounded-[5px] border border-border-strong bg-surface-elevated px-1.5 text-center font-mono text-[10px] text-ink tabular-nums focus:border-accent focus:outline-none disabled:opacity-40"
+            />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          {isTrimmed && (
             <button
               type="button"
-              disabled={trimLocked || frameCount === 0}
-              onClick={() => {
-                const nextStart = safeIndex;
-                const nextEnd = Math.max(nextStart, safeTrimEnd);
-                onChangeTrim(nextStart, nextEnd);
-              }}
-              className="rounded border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
+              disabled={trimLocked}
+              onClick={() => onChangeTrim(0, maxIndex)}
+              title="Reset trim range"
+              aria-label="Reset trim range"
+              className="inline-flex h-[26px] items-center gap-1 rounded-[5px] border border-border-strong bg-surface-elevated px-1.5 text-[10px] text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
             >
-              Set In
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Reset
             </button>
+          )}
 
-            <button
-              type="button"
-              disabled={trimLocked || frameCount === 0}
-              onClick={() => {
-                const nextEnd = safeIndex;
-                const nextStart = Math.min(safeTrimStart, nextEnd);
-                onChangeTrim(nextStart, nextEnd);
-              }}
-              className="rounded border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
-            >
-              Set Out
-            </button>
-
-            <label className="flex items-center gap-1 text-[10px] text-ink-muted">
-              <span>In</span>
-              <input
-                type="number"
-                aria-label="Trim start frame"
-                min={1}
-                max={Math.max(1, safeTrimEnd + 1)}
-                disabled={trimLocked || frameCount === 0}
-                value={frameCount > 0 ? safeTrimStart + 1 : 0}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  if (!Number.isFinite(parsed)) return;
-                  const zeroBased = Math.min(
-                    safeTrimEnd,
-                    Math.max(0, parsed - 1),
-                  );
-                  onChangeTrim(zeroBased, safeTrimEnd);
-                }}
-                className="w-14 rounded border border-border-strong bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink focus:border-accent focus:outline-none disabled:opacity-40"
-              />
-            </label>
-
-            <label className="flex items-center gap-1 text-[10px] text-ink-muted">
-              <span>Out</span>
-              <input
-                type="number"
-                aria-label="Trim end frame"
-                min={frameCount > 0 ? safeTrimStart + 1 : 0}
-                max={Math.max(1, frameCount)}
-                disabled={trimLocked || frameCount === 0}
-                value={frameCount > 0 ? safeTrimEnd + 1 : 0}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  if (!Number.isFinite(parsed)) return;
-                  const zeroBased = Math.max(
-                    safeTrimStart,
-                    Math.min(maxIndex, parsed - 1),
-                  );
-                  onChangeTrim(safeTrimStart, zeroBased);
-                }}
-                className="w-14 rounded border border-border-strong bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink focus:border-accent focus:outline-none disabled:opacity-40"
-              />
-            </label>
-
-            {isTrimmed && (
-              <button
-                type="button"
-                disabled={trimLocked}
-                onClick={() => onChangeTrim(0, maxIndex)}
-                title="Reset trim range"
-                className="inline-flex items-center gap-1 rounded border border-border-strong bg-surface-elevated px-1.5 py-0.5 text-[10px] text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-              >
-                <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-                Reset
-              </button>
-            )}
-
-            <span className="ml-1 font-mono text-[10px] tabular-nums text-ink-muted">
-              Selected:{" "}
-              <strong className="font-semibold text-ink">
-                {selectedFrameCount}
-              </strong>
-              {frameCount > 0 ? ` / ${frameCount}` : ""}
-            </span>
-          </div>
+          <select
+            aria-label="Export preview scale mode"
+            value={scaleMode === "fit" ? "fit" : String(manualZoomPct)}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === "fit") {
+                setScaleMode("fit");
+              } else {
+                setScaleMode("manual");
+                setManualZoomPct(Number.parseInt(val, 10) || 100);
+              }
+            }}
+            className="h-[26px] rounded-[5px] border border-border-strong bg-surface-elevated px-2 font-mono text-[10px] font-semibold text-ink focus:border-accent focus:outline-none"
+          >
+            <option value="fit">Fit {displayedZoomPct}%</option>
+            {ZOOM_STEPS.map((pct) => (
+              <option key={pct} value={String(pct)}>
+                {pct}%
+              </option>
+            ))}
+          </select>
         </div>
-      </div>
+      )}
     </div>
   );
 }

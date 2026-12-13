@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- **v0.5.0 Released (Persistent Session Sources)**: Added per-row source pin toggles (`Pin`/`PinOff`) for Displays and Apps persisted per session in `session.json` (`PersistentSources`), automatic pin/target-mode restoration when selecting a session under `Resume Existing`, start-and-wait support when pinned apps or displays are not yet available, per-tick pinned-app slot re-binding across newly opened or focused windows of that app (`resolve_persistent_app_binding`), disconnected pinned-display placeholder metadata & connect/disconnect logging, and `Not running` / `Disconnected` / `Pinned` UI states. Bumped version `0.4.0` → `0.5.0` across all manifests, passed all 5 verification gates (47 Vitest tests across 4 files, 87 Rust tests, 0 Clippy warnings, Tauri dev smoke launch), and built the `0.5.0` release executable and MSI/NSIS installers (`npm run tauri build`).
+- **v0.7.0 Released (Hybrid Step-Flow Workbench & Active Render Deck Export Redesign)**: Rebuilt `ExportPreviewStage.tsx` and `ExportView.tsx` into the E2/E4 hybrid Monochrome Atelier Export workspace — featuring the `Export Pipeline` command bar + 4 numbered Bento step cards (`1 Source & Tracks`, `2 Timing, Scale & Overlay`, `3 Encoding`, `4 Output & Summary`) + monochrome visual trim scrubber when idle, and a 2×2 **Active Render Deck** (`Encoding` preview, `Active Render` KPI card, `Batch Track Queue`, and live `FFmpeg Console` / `Profile` tabs) during encoding. Recorded `docs/adr/0014-bento-export-pipeline-and-render-deck.md`, updated `NavRail.tsx` and `src/App.test.tsx` (49 Vitest tests across 4 files), synchronized version `0.6.0` → `0.7.0` across all 5 manifests, passed all 5 verification gates, and built the `0.7.0` release executable & MSI/NSIS installers (`npm run tauri build`).
 
 ## Milestones
 
@@ -65,6 +65,21 @@
 - [x] Studio `ExportView` + `ExportPreviewStage` (flipbook play/pause, scrubber, trim handles, 4 OBS docks, FFmpeg console), `TopBar` live export pill, `CaptureView` Export Session handoff, `Play Video`, and `Reveal in Folder`
 - [x] Verify `npm run build`, `npm run test`, `cargo test` (including real bundled FFmpeg 8.1 compilation test), `cargo clippy --all-targets -- -D warnings`, and `npm run tauri dev -- --no-watch` pass
 
+## v0.7.0 Hybrid Step-Flow Workbench & Active Render Deck Export Checklist
+
+- [x] Rebuild `src/components/ExportPreviewStage.tsx` with monochrome trim track scrubber, inline `In`/`Out`/scale controls, and `encodingMode` header & locked trim progress bar
+- [x] Rebuild `src/components/ExportView.tsx` into dual-mode **E2 Step-Flow Workbench** (top command bar + 4 numbered Bento cards + collapsible console drawer) and **E4 Active Render Deck** (`Encoding` stage, `Active Render` KPIs, `Batch Track Queue`, `FFmpeg Console` / `Profile` tabs)
+- [x] Update `src/components/NavRail.tsx` (`v0.7`) and expand `src/App.test.tsx` with E2 → E4 transition coverage (`49/49` tests passing)
+- [x] Document ADR `docs/adr/0014-bento-export-pipeline-and-render-deck.md`, bump SemVer `0.6.0` → `0.7.0` across all 5 manifests, and verify all 5 gates (`npm run build`, `npm run test`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run tauri dev -- --no-watch`)
+
+## v0.6.0 Monochrome Atelier & Canvas-First Capture Redesign Checklist
+
+- [x] Update `src/styles/tokens.css` to Monochrome Atelier tokens (`--color-accent: #fafafa`, `--color-accent-ink: #09090b`, `#09090b` canvas, `#111113` surface, `#ff3b30` rec, `#22c55e` ok) and fix contrast in `ExportView.tsx` and `RegionCropModal.tsx`
+- [x] Replace `TopBar.tsx` with the `56px` left icon rail `src/components/NavRail.tsx` and wire flex-row shell layout in `src/App.tsx`
+- [x] Rebuild `src/components/LivePreviewStage.tsx` with radial studio backdrop, floating top-left/top-right HUD pills, vermilion recording border, and `floatingDock` overlay slot
+- [x] Rebuild `src/components/CaptureView.tsx` (floating bottom command pill, idle Activity Log popover, adaptive `Setup | Timing | Output & Guards` -> `Live Telemetry` right sheet) and add `embedded` drawer styling to `MonitorSelector.tsx`, `TimingPanel.tsx`, and `OptimizationsPanel.tsx`
+- [x] Update/expand `src/App.test.tsx` (48/48 Vitest tests passing), record `docs/adr/0013-monochrome-atelier-capture-ui.md`, bump SemVer `0.5.0` → `0.6.0` across all 5 manifests, and verify all 5 gates (`npm run build`, `npm run test`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run tauri dev -- --no-watch`)
+
 ## v0.5.0 Persistent Session Sources Checklist
 
 - [x] Add `PersistentAppSource`, `PersistentMonitorSource`, and `PersistentSources` (`sanitized`, `has_app`, `has_monitor`, `is_empty`) in `src-tauri/src/settings.rs` and persist `persistent_sources` in `SessionMetadata` / `SessionSummary` (`src-tauri/src/session.rs`)
@@ -72,6 +87,25 @@
 - [x] Wire `StartCaptureRequest.persistent_sources`, start-and-wait display handling, and live pinned app/display Activity Log events in `src-tauri/src/capture.rs` (and `preview.rs`)
 - [x] Implement frontend `persistentSources.ts` helpers, session-scoped draft pins in `App.tsx`, automatic resume pin restoration & summaries in `CaptureView.tsx`, and per-row pin buttons + `Not running` / `Disconnected` / `Pinned` UI in `MonitorSelector.tsx`
 - [x] Document ADR `docs/adr/0012-persistent-session-sources.md`, bump SemVer `0.4.0` → `0.5.0` across all 5 manifests, and verify all 5 gates (`npm run build`, `npm run test`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run tauri dev -- --no-watch`)
+
+## Validation Evidence (v0.7.0 Hybrid E2/E4 Export Redesign — 2026-12-13)
+
+- **Version sync (`0.7.0`)**: Verified synchronized across `package.json`, `package-lock.json` (root + `packages[""]`), `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (`desklapse 0.7.0`), and `src-tauri/tauri.conf.json`.
+- `npm run build` (`tsc --noEmit && vite build`): exited 0 (`✓ 2150 modules transformed`, `dist/` built in `1.15s`).
+- `npm run test` (`vitest run`): exited 0 (`4 passed (4)` test files, `49 passed (49)` tests across `src/lib/format.test.ts` (4), `src/lib/sessionSize.test.ts` (6), `src/lib/persistentSources.test.ts` (6), and `src/App.test.tsx` (33)).
+- `cargo clippy --manifest-path src-tauri\Cargo.toml --all-targets -- -D warnings`: exited 0 (`Finished dev profile`, `0` warnings/errors).
+- `cargo test --manifest-path src-tauri\Cargo.toml`: exited 0 (`87 passed; 0 failed` in `desklapse_lib` unit tests).
+- `npm run tauri dev -- --no-watch` (with isolated temporary `WEBVIEW2_USER_DATA_FOLDER`): Vite ready (`VITE v8.3.8 ready in 697 ms`), Rust compiled `desklapse v0.7.0` in `5.53s`, `SMOKE_OK: E:\Projects\DeskLapse\src-tauri\target\debug\desklapse.exe running (PID 25576)`.
+- `npm run tauri build`: exited 0 (`2.65s` frontend build, `7m 26s` release Rust compile), producing `src-tauri/target/release/desklapse.exe` (`8,131,072` bytes), `src-tauri/target/release/bundle/msi/DeskLapse_0.7.0_x64_en-US.msi` (`88,846,336` bytes / `84.73 MiB`), and `src-tauri/target/release/bundle/nsis/DeskLapse_0.7.0_x64-setup.exe` (`60,509,172` bytes / `57.71 MiB`).
+
+## Validation Evidence (v0.6.0 Monochrome Atelier Capture Redesign — 2026-12-13)
+
+- **Version sync (`0.6.0`)**: Verified synchronized across `package.json`, `package-lock.json` (root + `packages[""]`), `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (`desklapse 0.6.0`), and `src-tauri/tauri.conf.json`.
+- `npm run build` (`tsc --noEmit && vite build`): exited 0 (`✓ 2150 modules transformed`, `dist/` built in `999ms`).
+- `npm run test` (`vitest run`): exited 0 (`4 passed (4)` test files, `48 passed (48)` tests across `src/lib/format.test.ts` (4), `src/lib/sessionSize.test.ts` (6), `src/lib/persistentSources.test.ts` (6), and `src/App.test.tsx` (32)).
+- `cargo clippy --manifest-path src-tauri\Cargo.toml --all-targets -- -D warnings`: exited 0 (`Finished dev profile`, 0 warnings/errors).
+- `cargo test --manifest-path src-tauri\Cargo.toml`: exited 0 (`87 passed; 0 failed` in `desklapse_lib` unit tests).
+- `npm run tauri dev -- --no-watch` (with isolated temporary `WEBVIEW2_USER_DATA_FOLDER`): Vite ready (`VITE v8.3.8 ready in 2308 ms`), Rust compiled `desklapse v0.6.0` in `8.36s`, `SMOKE_OK: E:\Projects\DeskLapse\src-tauri\target\debug\desklapse.exe running (PID 21888)`.
 
 ## Validation Evidence (v0.5.0 Persistent Session Sources — 2026-12-04)
 

@@ -11,6 +11,7 @@ import { ObsDock } from "./ObsDock";
 interface TimingPanelProps {
   settings: CaptureSettings;
   disabled: boolean;
+  embedded?: boolean;
   className?: string;
   onUpdateSettings: (patch: Partial<CaptureSettings>) => void;
 }
@@ -38,6 +39,7 @@ function unitAndValueToMs(raw: string, unit: IntervalUnit): number | null {
 export function TimingPanel({
   settings,
   disabled,
+  embedded = false,
   className = "",
   onUpdateSettings,
 }: TimingPanelProps) {
@@ -134,7 +136,7 @@ export function TimingPanel({
         disabled={disabled}
         aria-pressed={editingPresets}
         onClick={() => setEditingPresets((prev) => !prev)}
-        className="inline-flex items-center gap-1 text-[10px] font-medium text-accent-hover hover:underline disabled:opacity-50"
+        className="inline-flex items-center gap-1 text-[10px] font-medium text-ink underline hover:text-ink-muted disabled:opacity-50"
       >
         <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
         {editingPresets ? "Done Editing" : "Edit Presets"}
@@ -142,10 +144,17 @@ export function TimingPanel({
     </div>
   );
 
-  return (
-    <ObsDock title="Timing" headerRight={headerRight} className={className}>
-      <div className="space-y-3">
-        {/* Interval Presets + Editable Chips */}
+  const bodyContent = (
+    <div className="space-y-3">
+      {embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10.5px] font-semibold tracking-wider text-ink-muted uppercase">
+            Timing &amp; Schedule
+          </span>
+          {headerRight}
+        </div>
+      )}
+      {/* Interval Presets + Editable Chips */}
         <div>
           <label className="text-[11px] font-medium text-ink-muted">
             Capture Interval
@@ -166,7 +175,7 @@ export function TimingPanel({
                       editingPresets ? "rounded-l border-r-0" : "rounded"
                     } ${
                       active
-                        ? "border-accent bg-accent text-white"
+                        ? "border-accent bg-accent text-accent-ink font-bold"
                         : "border-border-strong bg-surface-elevated text-ink-muted hover:bg-surface-hover hover:text-ink"
                     }`}
                   >
@@ -277,7 +286,7 @@ export function TimingPanel({
                     onClick={() => onUpdateSettings({ startDelaySec: sec })}
                     className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors disabled:opacity-60 ${
                       active
-                        ? "border-accent bg-accent text-white"
+                        ? "border-accent bg-accent text-accent-ink font-bold"
                         : "border-border-strong bg-surface-elevated text-ink-muted hover:text-ink"
                     }`}
                   >
@@ -454,6 +463,19 @@ export function TimingPanel({
           )}
         </div>
       </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className={`rounded-[7px] border border-border bg-canvas p-2.5 ${className}`}>
+        {bodyContent}
+      </div>
+    );
+  }
+
+  return (
+    <ObsDock title="Timing" headerRight={headerRight} className={className}>
+      {bodyContent}
     </ObsDock>
   );
 }

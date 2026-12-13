@@ -2,7 +2,32 @@
 
 ## Current Phase
 
-- **v0.5.0 Released — Persistent Session Sources** (on top of M0, M1, M2 Timelapse Export, Multi-App Active-Focus Capture, Dynamic Session Resume, Export Timestamp Overlay, DeskLapse branding, and minimize-to-tray guard). Ready to plan and build **M3 (GIF Converter)**.
+- **v0.7.0 Released — Hybrid Step-Flow Workbench & Active Render Deck Export UI** (on top of M0, M1, M2 Timelapse Export, Multi-App Active-Focus Capture, Dynamic Session Resume, Export Timestamp Overlay, Persistent Session Sources, Monochrome Atelier & Canvas-First Capture UI, DeskLapse branding, and minimize-to-tray guard). Ready to build `0.7.0` release installers or begin **M3 (GIF Converter)**.
+
+## Recently Completed (v0.7.0 — Hybrid E2/E4 Monochrome Export Redesign)
+
+- **Monochrome Scrubber & Dual-Mode Preview Stage (`src/components/ExportPreviewStage.tsx`)**:
+  - Updated `ExportPreviewStage.tsx` with `encodingMode` props (`encodingHeaderLeft`, `encodingHeaderRight`, `encodingProgressPct`), a visual monochrome trim range track (`bg-surface-elevated` with masked excluded ends, bright `border-ink` active window, and glowing white playhead + accessible invisible range input), inline `In`/`Out` frame inputs, `Fit <pct>%` / manual scale selector, and locked trim progress mode during active exports while retaining flipbook playback and WYSIWYG timestamp overlay preview.
+- **Step-Flow Workbench (Idle) & Active Render Deck (Encoding) (`src/components/ExportView.tsx`, `src/components/NavRail.tsx`)**:
+  - Rebuilt `ExportView.tsx` without `ObsDock` or draggable splitters. When idle (`!isRunning`), renders the `46px` top **Export Pipeline** command bar (source breadcrumb, live summary pill, `FFmpeg Log` drawer toggle, stark-white primary CTA) and a 2-row Bento grid (`ExportPreviewStage` + Card `1 · Source & Tracks` on top; Cards `2 · Timing, Scale & Overlay`, `3 · Encoding`, `4 · Output & Summary` across the bottom).
+  - When `preparing` or `encoding` (`isRunning`), transitions into a 2×2 **Active Render Deck** (`Encoding` track preview + locked trim bar, `Active Render` hero percentage/FPS/speed/ETA/KPIs/Cancel button, `Batch Track Queue` with per-track Done/Encoding/Queued rows + locked profile strip, and live-scrolling `FFmpeg Console` / `Profile` tabbed panel). Zero Rust backend or IPC changes required.
+- **Tests, ADR & SemVer `0.7.0`**:
+  - Updated `NavRail.tsx` (`v0.7`), expanded `src/App.test.tsx` with an E2 → E4 transition integration test (`49/49` Vitest tests across 4 files), documented `docs/adr/0014-bento-export-pipeline-and-render-deck.md`, updated `memory-bank/systemPatterns.md`, and synchronized SemVer `0.6.0` → `0.7.0` across all 5 manifests (`package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`).
+  - Passed all 5 verification gates (`npm run build`, `npm run test` 49/49, `cargo clippy --all-targets -- -D warnings` 0 warnings, `cargo test` 87/87, and `npm run tauri dev -- --no-watch` smoke launch `SMOKE_OK`) and built the `0.7.0` release executable & MSI/NSIS installers (`npm run tauri build`).
+
+## Recently Completed (v0.6.0 — Monochrome Atelier & Canvas-First Capture Redesign)
+
+- **Monochrome Atelier design tokens & contrast parity (`src/styles/tokens.css`, `src/components/ExportView.tsx`, `src/components/RegionCropModal.tsx`)**:
+  - Updated `@theme` tokens in `src/styles/tokens.css` to Monochrome Atelier (`--color-canvas: #09090b`, `--color-surface: #111113`, `--color-surface-elevated: #18181b`, `--color-surface-hover: #27272a`, `--color-border: #27272a`, `--color-border-strong: #3f3f46`, `--color-ink: #fafafa`, `--color-ink-muted: #a1a1aa`, `--color-ink-subtle: #71717a`, `--color-accent: #fafafa`, `--color-accent-hover: #e4e4e7`, `--color-accent-ink: #09090b`, `--color-rec: #ff3b30`, `--color-rec-soft: #2e1111`, `--color-warn: #f59e0b`, `--color-ok: #22c55e`).
+  - Updated `ExportView.tsx` and `RegionCropModal.tsx` (`bg-accent text-accent-ink`, `text-ink`) so active controls retain full monochrome contrast on `#fafafa`.
+- **56px Left Icon Rail (`src/components/NavRail.tsx`, `src/App.tsx`, removed `src/components/TopBar.tsx`)**:
+  - Replaced `TopBar` with a `56px` (`w-14`) vertical icon rail containing the DeskLapse brand mark, primary routes (`Cap`, `Exp`, `GIF`, `Join`, `Cfg` with full `aria-label`s), clickable live export progress badge, and bottom capture status dot + mono state label (`REC`/`PAUSE`/`WAIT`/`HIB`/`ARM`/`v0.6`).
+- **Canvas-First Live Preview & Adaptive Capture Workspace (`src/components/LivePreviewStage.tsx`, `CaptureView.tsx`, `MonitorSelector.tsx`, `TimingPanel.tsx`, `OptimizationsPanel.tsx`)**:
+  - Rebuilt `LivePreviewStage.tsx` with a radial studio canvas backdrop, floating top-left Live/REC/elapsed/source HUD pill, floating top-right Zoom/FPS/Snapshot/Pause Preview glass pill, vermilion active recording border, and bottom `floatingDock` overlay slot.
+  - Rebuilt `CaptureView.tsx` with a centered floating bottom command pill (clickable quick-jump chips, floating `Activity Log Console` popover when idle, stark white primary CTA / active Pause+Stop/Resume/Disarm/Cancel transport) and an adaptive right sheet switching between a `336px` `Setup | Timing | Output & Guards` tabbed drawer (`role="tablist"`/`role="tab"`/`role="tabpanel"` with `embedded` `MonitorSelector`, `TimingPanel`, and `OptimizationsPanel`) when idle and a `280px` `Live Telemetry` sheet (4 KPI cards, status detail banner, locked `Active Profile`, live `Activity Log`) when active. Zero Rust backend or IPC changes required.
+- **Tests, ADR & SemVer `0.6.0`**:
+  - Updated `src/App.test.tsx` (32 tests in `App.test.tsx`, 48/48 total across 4 files), documented architectural rationale in `docs/adr/0013-monochrome-atelier-capture-ui.md`, updated `memory-bank/systemPatterns.md`, and synchronized SemVer `0.5.0` → `0.6.0` across `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
+  - Passed all 5 verification gates (`npm run build`, `npm run test` 48/48, `cargo clippy --all-targets -- -D warnings` 0 warnings, `cargo test` 87/87, and `npm run tauri dev -- --no-watch` smoke launch `SMOKE_OK`).
 
 ## Recently Completed (v0.5.0 — Persistent Session Sources)
 
@@ -138,7 +163,7 @@
 
 - All M0, M1 (M1.1–M1.3), and M2 checklist items in `memory-bank/progress.md` are checked off with validation evidence.
 - Capture supports single display, multi-monitor (`Stitched` or `Separate`), specific open application window(s) (`Apps`: single window directly, or 2+ apps capturing only the active/focused/interacted app into `Single Timeline` or `Separate` `app_*` subfolders + auto-pause `WaitingForWindow` when unfocused/minimized/closed), **persistent session sources** (per-row pin toggles on Displays/Apps saved in `session.json`, auto-restored on `Resume Existing`, start-and-wait when unopened/disconnected, per-tick pinned-app re-binding across any window of that app, and live connect/disconnect tracking), single-monitor `Specific Area` (live desktop overlay or preview crop), customizable 0.5s+ intervals & presets, delay countdown, auto-stop limits, armed daily schedule, unchanged-frame skip, user-input inactivity hibernate (`IdleStateChecker`), lock/disconnect auto-pause, resolution caps, system tray background execution, global hotkeys, and crash-safe resume.
-- Application version is **`0.5.0`** (synchronized across all manifests per `AGENTS.md` Rule 6).
+- Application version is **`0.7.0`** (synchronized across all manifests per `AGENTS.md` Rule 6), featuring the **Monochrome Atelier** theme, `56px` left `NavRail`, **Canvas-First Floating Studio** Capture workspace, and **Hybrid Step-Flow Workbench / Active Render Deck** Export workspace.
 - Timelapse Export compiles DeskLapse sessions (single, stitched, or `Separate`-mode per-track/batch) and external image folders via the bundled FFmpeg sidecar (or custom override) with interactive scrubbing/trimming, `Fixed FPS` / `Fit to Duration` timing, `Original`–`720p` even-dimension padding, optional bottom-right per-frame **Timestamp Overlay** (`timestamps.tsv` sidecar + `mtime` fallback, 24h/12h presets, live scrubber preview, `libass` burn-in), H.264/H.265/VP9/AV1 encoding across MP4/MOV/MKV/WebM, real-time progress/ETA, and cancellation.
 
 ## Next Step

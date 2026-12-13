@@ -137,7 +137,7 @@ const MOCK_SESSIONS: SessionSummary[] = [
 
 const MOCK_HEALTH: HealthCheckResponse = {
   status: "ok",
-  appVersion: "0.5.0",
+  appVersion: "0.7.0",
   platform: "windows",
   arch: "x86_64",
   paths: {
@@ -436,7 +436,7 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
     await waitFor(() => {
       expect(screen.getByText("IPC OK")).toBeInTheDocument();
     });
-    expect(screen.getByText("0.5.0")).toBeInTheDocument();
+    expect(screen.getByText("0.7.0")).toBeInTheDocument();
     expect(screen.getByText("windows (x86_64)")).toBeInTheDocument();
     expect(screen.getByText("bundled (ready)")).toBeInTheDocument();
     expect(
@@ -475,12 +475,14 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       });
     });
 
-    expect(screen.getByText("Live Demo")).toBeInTheDocument();
+    expect(screen.getByText("· Live Demo")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
-    expect(screen.getByText("00:14")).toBeInTheDocument();
+    expect(screen.getAllByText("00:14").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("1.50 MB")).toBeInTheDocument();
     expect(screen.getByText("38 ms")).toBeInTheDocument();
+    expect(screen.getByText("Live Telemetry")).toBeInTheDocument();
+    expect(screen.getByText("Active Profile")).toBeInTheDocument();
   });
 
   it("supports editing interval presets including 0.5s and custom min/sec units", async () => {
@@ -490,6 +492,7 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole("tab", { name: "Timing" }));
     fireEvent.click(screen.getByRole("button", { name: /Edit Presets/i }));
 
     // Default New preset value is "0.5" sec
@@ -512,7 +515,10 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
 
     // Remove the 0.5s preset
     fireEvent.click(screen.getByRole("button", { name: "Remove 0.5s preset" }));
-    expect(screen.queryByRole("button", { name: "0.5s" })).not.toBeInTheDocument();
+    const timingPanel = screen.getByRole("tabpanel", { name: "Timing" });
+    expect(
+      within(timingPanel).queryByRole("button", { name: "0.5s" }),
+    ).not.toBeInTheDocument();
   });
 
   it("sends M1.2 timing suite and smart optimization fields in start_capture", async () => {
@@ -522,7 +528,8 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
     });
 
-    // Configure start delay, auto-stop limits, resolution cap, and skip unchanged frames
+    // Configure start delay, auto-stop limits, and schedule in Timing tab
+    fireEvent.click(screen.getByRole("tab", { name: "Timing" }));
     fireEvent.change(screen.getByLabelText("Custom start delay seconds"), {
       target: { value: "5" },
     });
@@ -532,8 +539,6 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
     fireEvent.change(screen.getByLabelText(/Auto-Stop Max Frames/i), {
       target: { value: "500" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "1080p" }));
-    fireEvent.click(screen.getByLabelText(/Skip unchanged frames/i));
 
     // Enable schedule and repeat daily
     fireEvent.click(screen.getByLabelText(/Scheduled Time Window/i));
@@ -544,6 +549,11 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       target: { value: "17:00" },
     });
     fireEvent.click(screen.getByLabelText(/Repeat daily while running/i));
+
+    // Configure resolution cap and skip unchanged frames in Output & Guards tab
+    fireEvent.click(screen.getByRole("tab", { name: "Output & Guards" }));
+    fireEvent.click(screen.getByRole("button", { name: "1080p" }));
+    fireEvent.click(screen.getByLabelText(/Skip unchanged frames/i));
 
     const armButton = screen.getByRole("button", { name: "Arm Schedule" });
     fireEvent.click(armButton);
@@ -619,7 +629,7 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       });
     });
 
-    expect(screen.getByText("Waiting for display")).toBeInTheDocument();
+    expect(screen.getAllByText("Waiting for display").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Screen locked — waiting to resume")).toBeInTheDocument();
     expect(screen.getByText("(3 skipped)")).toBeInTheDocument();
   });
@@ -838,6 +848,7 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole("tab", { name: "Output & Guards" }));
     const hibernateToggle = screen.getByLabelText(/Hibernate on inactivity/i);
     expect(hibernateToggle).not.toBeChecked();
     fireEvent.click(hibernateToggle);
@@ -1479,7 +1490,7 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
     });
 
     expect(screen.getByText("Exporting 50%")).toBeInTheDocument();
-    expect(screen.getByText("50.0%")).toBeInTheDocument();
+    expect(screen.getAllByText("50.0%").length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel Export" }));
     await waitFor(() => {
@@ -1567,10 +1578,12 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
     });
 
     // Image format is locked on resume, while quality, resolution cap, and Sources remain unlocked.
+    fireEvent.click(screen.getByRole("tab", { name: "Output & Guards" }));
     expect(screen.getByRole("button", { name: "JPEG" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "PNG" })).toBeDisabled();
     expect(screen.getByLabelText("JPEG Quality")).toBeEnabled();
     expect(screen.getByRole("button", { name: "1080p" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("tab", { name: "Setup" }));
     expect(screen.getByRole("button", { name: "Apps" })).toBeEnabled();
 
     // Switch to Apps and pick 2 windows while resuming the Monitors session.
@@ -1799,14 +1812,17 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
     fireEvent.click(screen.getByTitle(/Pin VS Code/i));
 
     expect(screen.getByText("Pinned")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /VS Code/i })).toBeDisabled();
+    const setupPanel = screen.getByRole("tabpanel", { name: "Setup" });
+    expect(
+      within(setupPanel).getByRole("button", { name: /VS Code/i }),
+    ).toBeDisabled();
 
     // Close VS Code and refresh windows while idle -> Not running row appears and Start remains enabled.
     currentWindows = MOCK_WINDOWS.filter((w) => w.appName !== "VS Code");
     fireEvent.click(screen.getByRole("button", { name: "Refresh Apps" }));
 
     expect(await screen.findByText("Not running")).toBeInTheDocument();
-    expect(screen.getByText("VS Code")).toBeInTheDocument();
+    expect(within(setupPanel).getByText("VS Code")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Capture" })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Start Capture" }));
@@ -1921,5 +1937,136 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
         }),
       });
     });
+  });
+
+  it("navigates via 56px NavRail, switches Capture right-sheet tabs via command pill, and enters Live Telemetry on recording", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
+    });
+
+    // NavRail shows v0.7 idle indicator and accessible nav buttons.
+    const nav = screen.getByRole("navigation", { name: "Primary Navigation" });
+    expect(within(nav).getByRole("button", { name: "Capture" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByText("v0.7")).toBeInTheDocument();
+
+    // Command pill cadence chip switches right sheet to Timing tab.
+    fireEvent.click(screen.getAllByRole("button", { name: /^2s$/ })[0]);
+    expect(screen.getByRole("tab", { name: "Timing" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByLabelText("Custom start delay seconds")).toBeInTheDocument();
+
+    // Switching back to Setup shows Quick Timing & Output summary card.
+    fireEvent.click(screen.getByRole("tab", { name: "Setup" }));
+    expect(screen.getByText("Quick Timing & Output")).toBeInTheDocument();
+
+    // Starting capture swaps the right sheet to Live Telemetry.
+    fireEvent.click(screen.getByRole("button", { name: "Start Capture" }));
+    await waitFor(() => {
+      expect(screen.getByText("Live Telemetry")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Active Profile")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("renders E2 Step-Flow Workbench when idle and transitions to E4 Active Render Deck while encoding", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Export$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Export Pipeline")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Source & Tracks")).toBeInTheDocument();
+    expect(screen.getByText("Timing, Scale & Overlay")).toBeInTheDocument();
+    expect(screen.getByText("Encoding")).toBeInTheDocument();
+    expect(screen.getByText("Output & Summary")).toBeInTheDocument();
+
+    act(() => {
+      eventHandlers["export:progress"]({
+        payload: {
+          ...INITIAL_EXPORT_STATUS,
+          state: "encoding",
+          jobId: "export_job_e4",
+          sourceDir: MOCK_SESSIONS[0].sessionDir,
+          currentTrackLabel: "Coding Session",
+          trackIndex: 0,
+          trackCount: 1,
+          encodedFrames: 21,
+          totalFrames: 42,
+          percent: 50,
+          encodingFps: 42.6,
+          speed: "0.71x",
+          etaSec: 11,
+          elapsedMs: 1400,
+        } satisfies ExportStatus,
+      });
+    });
+
+    expect(screen.getByText("Active Render")).toBeInTheDocument();
+    expect(screen.getByText("Batch Track Queue")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /FFmpeg Console/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    expect(screen.getByRole("tab", { name: "Profile" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.getByRole("tabpanel", { name: "Export Profile" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /FFmpeg Console/i }));
+    expect(
+      screen.getByRole("tabpanel", { name: "FFmpeg Console" }),
+    ).toBeInTheDocument();
+
+    act(() => {
+      eventHandlers["export:progress"]({
+        payload: {
+          ...INITIAL_EXPORT_STATUS,
+          state: "completed",
+          jobId: "export_job_e4",
+          sourceDir: MOCK_SESSIONS[0].sessionDir,
+          currentTrackLabel: "Coding Session",
+          trackIndex: 0,
+          trackCount: 1,
+          encodedFrames: 42,
+          totalFrames: 42,
+          percent: 100,
+          elapsedMs: 2800,
+          outputs: [
+            {
+              trackId: "root",
+              trackLabel: "Coding Session",
+              outputPath:
+                "C:\\Users\\test\\AppData\\Local\\com.desklapse.app\\exports\\Coding Session.mp4",
+              fileBytes: 3_145_728,
+              frameCount: 42,
+              durationSec: 1.4,
+              width: 2560,
+              height: 1440,
+            },
+          ],
+        } satisfies ExportStatus,
+      });
+    });
+
+    expect(screen.getByText("Export Pipeline")).toBeInTheDocument();
+    expect(screen.getByText("Export Complete (1 file)")).toBeInTheDocument();
   });
 });

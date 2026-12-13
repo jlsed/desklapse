@@ -6,6 +6,7 @@ interface OptimizationsPanelProps {
   settings: CaptureSettings;
   disabled: boolean;
   lockedImageFormat?: ImageFormat | null;
+  embedded?: boolean;
   className?: string;
   onUpdateSettings: (patch: Partial<CaptureSettings>) => void;
 }
@@ -50,6 +51,7 @@ export function OptimizationsPanel({
   settings,
   disabled,
   lockedImageFormat = null,
+  embedded = false,
   className = "",
   onUpdateSettings,
 }: OptimizationsPanelProps) {
@@ -94,10 +96,19 @@ export function OptimizationsPanel({
     }
   };
 
-  return (
-    <ObsDock title="Output & Guards" className={className}>
-      <div className="space-y-3">
-        {/* Image Format + Quality */}
+  const bodyContent = (
+    <div className="space-y-3">
+      {embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10.5px] font-semibold tracking-wider text-ink-muted uppercase">
+            Output &amp; Smart Guards
+          </span>
+          <span className="font-mono text-[10px] text-ink-muted">
+            {effectiveFormat.toUpperCase()} · {settings.resolutionCap}
+          </span>
+        </div>
+      )}
+      {/* Image Format + Quality */}
         <div>
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-medium text-ink-muted">Image Format</p>
@@ -119,7 +130,7 @@ export function OptimizationsPanel({
                 onClick={() => onUpdateSettings({ imageFormat: "jpeg" })}
                 className={`rounded-xs px-2.5 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                   effectiveFormat === "jpeg"
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-ink font-bold"
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -132,7 +143,7 @@ export function OptimizationsPanel({
                 onClick={() => onUpdateSettings({ imageFormat: "png" })}
                 className={`rounded-xs px-2.5 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                   effectiveFormat === "png"
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-ink font-bold"
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -194,7 +205,7 @@ export function OptimizationsPanel({
                     }
                     className={`rounded-xs px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                       active
-                        ? "bg-accent text-white"
+                        ? "bg-accent text-accent-ink font-bold"
                         : "text-ink-muted hover:text-ink"
                     }`}
                   >
@@ -275,7 +286,7 @@ export function OptimizationsPanel({
                           }
                           className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                             active
-                              ? "border-accent bg-accent text-white"
+                              ? "border-accent bg-accent text-accent-ink font-bold"
                               : "border-border-strong bg-surface-elevated text-ink-muted hover:bg-surface-hover hover:text-ink"
                           }`}
                         >
@@ -345,6 +356,19 @@ export function OptimizationsPanel({
           </label>
         </div>
       </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className={`rounded-[7px] border border-border bg-canvas p-2.5 ${className}`}>
+        {bodyContent}
+      </div>
+    );
+  }
+
+  return (
+    <ObsDock title="Output & Guards" className={className}>
+      {bodyContent}
     </ObsDock>
   );
 }

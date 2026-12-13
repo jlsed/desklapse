@@ -51,6 +51,7 @@ interface MonitorSelectorProps {
   savedSessionRegion?: CaptureRegion | null;
   refreshing: boolean;
   windowsRefreshing: boolean;
+  embedded?: boolean;
   className?: string;
   onToggleMonitor: (deviceName: string) => void;
   onToggleWindow: (window: WindowInfo) => void;
@@ -97,6 +98,7 @@ export function MonitorSelector({
   savedSessionRegion = null,
   refreshing,
   windowsRefreshing,
+  embedded = false,
   className = "",
   onToggleMonitor,
   onToggleWindow,
@@ -186,82 +188,101 @@ export function MonitorSelector({
   const isWindowsMode = targetMode === "windows";
   const activeRefreshSpin = isWindowsMode ? windowsRefreshing : refreshing;
 
-  const footer = (
-    <>
-      <div
-        role="group"
-        aria-label="Capture Target Mode"
-        className="flex items-center gap-0.5 rounded border border-border bg-canvas p-0.5"
-      >
-        <button
-          type="button"
-          disabled={disabled}
-          aria-pressed={targetMode === "monitors"}
-          onClick={() => onChangeTargetMode("monitors")}
-          className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-            targetMode === "monitors"
-              ? "bg-accent text-white"
-              : "text-ink-muted hover:text-ink"
-          }`}
-        >
-          Displays
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-pressed={targetMode === "windows"}
-          onClick={() => onChangeTargetMode("windows")}
-          className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-            targetMode === "windows"
-              ? "bg-accent text-white"
-              : "text-ink-muted hover:text-ink"
-          }`}
-        >
-          Apps
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-pressed={targetMode === "region"}
-          onClick={() => onChangeTargetMode("region")}
-          className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-            targetMode === "region"
-              ? "bg-accent text-white"
-              : "text-ink-muted hover:text-ink"
-          }`}
-        >
-          Specific Area
-        </button>
-      </div>
-
+  const modeSwitcher = (
+    <div
+      role="group"
+      aria-label="Capture Target Mode"
+      className={
+        embedded
+          ? "grid grid-cols-3 gap-0.5 rounded-[5px] border border-border bg-surface p-0.5"
+          : "flex items-center gap-0.5 rounded border border-border bg-canvas p-0.5"
+      }
+    >
       <button
         type="button"
-        onClick={isWindowsMode ? onRefreshWindows : onRefresh}
-        disabled={disabled || activeRefreshSpin}
-        aria-label={isWindowsMode ? "Refresh Apps" : "Refresh Displays"}
-        title={isWindowsMode ? "Refresh Apps" : "Refresh Displays"}
-        className="inline-flex shrink-0 items-center gap-1 rounded border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+        disabled={disabled}
+        aria-pressed={targetMode === "monitors"}
+        onClick={() => onChangeTargetMode("monitors")}
+        className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+          targetMode === "monitors"
+            ? "bg-accent text-accent-ink font-bold"
+            : "text-ink-muted hover:text-ink"
+        }`}
       >
-        <RefreshCw
-          className={`h-3 w-3 ${activeRefreshSpin ? "animate-spin" : ""}`}
-          aria-hidden="true"
-        />
-        <span>Refresh</span>
+        Displays
       </button>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={targetMode === "windows"}
+        onClick={() => onChangeTargetMode("windows")}
+        className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+          targetMode === "windows"
+            ? "bg-accent text-accent-ink font-bold"
+            : "text-ink-muted hover:text-ink"
+        }`}
+      >
+        Apps
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={targetMode === "region"}
+        onClick={() => onChangeTargetMode("region")}
+        className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+          targetMode === "region"
+            ? "bg-accent text-accent-ink font-bold"
+            : "text-ink-muted hover:text-ink"
+        }`}
+      >
+        Specific Area
+      </button>
+    </div>
+  );
+
+  const refreshButton = (
+    <button
+      type="button"
+      onClick={isWindowsMode ? onRefreshWindows : onRefresh}
+      disabled={disabled || activeRefreshSpin}
+      aria-label={isWindowsMode ? "Refresh Apps" : "Refresh Displays"}
+      title={isWindowsMode ? "Refresh Apps" : "Refresh Displays"}
+      className="inline-flex shrink-0 items-center gap-1 rounded border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <RefreshCw
+        className={`h-3 w-3 ${activeRefreshSpin ? "animate-spin" : ""}`}
+        aria-hidden="true"
+      />
+      <span>Refresh</span>
+    </button>
+  );
+
+  const footer = (
+    <>
+      {modeSwitcher}
+      {refreshButton}
     </>
   );
 
-  return (
-    <ObsDock
-      title="Sources"
-      headerRight={
-        <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-          {badgeText}
-        </span>
-      }
-      footer={footer}
-      className={className}
-    >
+  const bodyContent = (
+    <>
+      {embedded && (
+        <>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-semibold tracking-wider text-ink-muted uppercase">
+              Capture Sources
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-[10.5px] text-ink">
+                {badgeText}
+              </span>
+              {refreshButton}
+            </div>
+          </div>
+          <div className="mb-2">{modeSwitcher}</div>
+        </>
+      )}
+
       <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
         <p className="min-w-0 truncate">
           {targetMode === "region"
@@ -298,7 +319,7 @@ export function MonitorSelector({
       {targetMode === "region" ? (
         <div className="space-y-2.5">
           {regionNotice && (
-            <p className="rounded border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] text-indigo-200">
+            <p className="rounded border border-border-strong bg-surface-elevated px-2.5 py-1.5 text-[11px] text-ink">
               {regionNotice}
             </p>
           )}
@@ -326,7 +347,7 @@ export function MonitorSelector({
                       width: `${(region.width / Math.max(1, regionMonitor.width)) * 100}%`,
                       height: `${(region.height / Math.max(1, regionMonitor.height)) * 100}%`,
                     }}
-                    className="pointer-events-none absolute border border-accent-hover bg-accent/25"
+                    className="pointer-events-none absolute border border-ink bg-accent/25"
                   />
                 )}
               </div>
@@ -363,7 +384,7 @@ export function MonitorSelector({
                 type="button"
                 disabled={disabled || monitors.length === 0}
                 onClick={onOpenRegionOverlay}
-                className="inline-flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Crop className="h-3 w-3" aria-hidden="true" />
                 Pick Area on Screen
@@ -395,7 +416,7 @@ export function MonitorSelector({
                     type="button"
                     disabled={disabled}
                     onClick={onRestoreSessionRegion}
-                    className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-2.5 py-1 text-[11px] font-medium text-indigo-200 transition-colors hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded border border-border-strong bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Crop className="h-3 w-3" aria-hidden="true" />
                     Restore Saved Area ({savedSessionRegion.width}×{savedSessionRegion.height})
@@ -461,11 +482,11 @@ export function MonitorSelector({
                 {filteredOfflinePinnedApps.map((app) => (
                   <div
                     key={`pinned-app-${app.appName.toLowerCase()}`}
-                    className="flex items-center gap-1 rounded border border-accent/50 bg-accent/10 pr-1 text-ink"
+                    className="flex items-center gap-1 rounded border border-ink/70 bg-surface-elevated pr-1 text-ink"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
                       <AppWindow
-                        className="h-3.5 w-3.5 shrink-0 text-accent-hover"
+                        className="h-3.5 w-3.5 shrink-0 text-ink"
                         aria-hidden="true"
                       />
                       <div className="min-w-0">
@@ -473,7 +494,7 @@ export function MonitorSelector({
                           <span className="truncate text-xs font-medium text-ink">
                             {app.appName}
                           </span>
-                          <span className="shrink-0 rounded bg-accent/20 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-indigo-200 uppercase">
+                          <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[9px] font-bold tracking-wide text-accent-ink uppercase">
                             Not running
                           </span>
                         </div>
@@ -490,7 +511,7 @@ export function MonitorSelector({
                       aria-label="Unpin source"
                       title={`Unpin ${app.appName}`}
                       onClick={() => onTogglePinApp(app.appName)}
-                      className="shrink-0 rounded p-1.5 text-accent-hover transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
+                      className="shrink-0 rounded p-1.5 text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <Pin
                         className="h-3.5 w-3.5 fill-current"
@@ -509,8 +530,8 @@ export function MonitorSelector({
                       key={win.id}
                       className={`flex items-center gap-1 rounded border pr-1 transition-colors ${
                         selected
-                          ? "border-accent/60 bg-accent/15 text-ink"
-                          : "border-transparent bg-canvas/50 text-ink-muted hover:border-border hover:bg-surface-hover hover:text-ink"
+                          ? "border-ink bg-surface-elevated text-ink"
+                          : "border-border bg-surface text-ink-muted hover:border-border-strong hover:bg-surface-hover hover:text-ink"
                       }`}
                     >
                       <button
@@ -528,7 +549,7 @@ export function MonitorSelector({
                         <div className="flex min-w-0 items-center gap-2">
                           <AppWindow
                             className={`h-3.5 w-3.5 shrink-0 ${
-                              selected ? "text-accent-hover" : "text-ink-subtle"
+                              selected ? "text-ink" : "text-ink-subtle"
                             }`}
                             aria-hidden="true"
                           />
@@ -538,7 +559,7 @@ export function MonitorSelector({
                                 {win.appName}
                               </span>
                               {pinned && (
-                                <span className="shrink-0 rounded bg-accent/25 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-indigo-200 uppercase">
+                                <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[9px] font-bold tracking-wide text-accent-ink uppercase">
                                   Pinned
                                 </span>
                               )}
@@ -562,7 +583,7 @@ export function MonitorSelector({
 
                         {selected ? (
                           <Eye
-                            className="h-3.5 w-3.5 shrink-0 text-accent-hover"
+                            className="h-3.5 w-3.5 shrink-0 text-ink"
                             aria-hidden="true"
                           />
                         ) : (
@@ -586,7 +607,7 @@ export function MonitorSelector({
                         onClick={() => onTogglePinApp(win.appName)}
                         className={`shrink-0 rounded p-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                           pinned
-                            ? "text-accent-hover hover:bg-surface-hover"
+                            ? "text-ink hover:bg-surface-hover"
                             : "text-ink-subtle hover:bg-surface-hover hover:text-ink"
                         }`}
                       >
@@ -618,11 +639,11 @@ export function MonitorSelector({
           {disconnectedPinnedMonitors.map((mon) => (
             <div
               key={`pinned-mon-${mon.deviceName}`}
-              className="flex items-center gap-1 rounded border border-accent/50 bg-accent/10 pr-1 text-ink"
+              className="flex items-center gap-1 rounded border border-ink/70 bg-surface-elevated pr-1 text-ink"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
                 <Monitor
-                  className="h-3.5 w-3.5 shrink-0 text-accent-hover"
+                  className="h-3.5 w-3.5 shrink-0 text-ink"
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
@@ -630,7 +651,7 @@ export function MonitorSelector({
                     <span className="truncate text-xs font-medium text-ink">
                       {mon.friendlyName}
                     </span>
-                    <span className="shrink-0 rounded bg-accent/20 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-indigo-200 uppercase">
+                    <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[9px] font-bold tracking-wide text-accent-ink uppercase">
                       Disconnected
                     </span>
                   </div>
@@ -650,7 +671,7 @@ export function MonitorSelector({
                 aria-label="Unpin source"
                 title={`Unpin ${mon.friendlyName}`}
                 onClick={() => onTogglePinMonitor(mon)}
-                className="shrink-0 rounded p-1.5 text-accent-hover transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
+                className="shrink-0 rounded p-1.5 text-ink transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Pin className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               </button>
@@ -667,8 +688,8 @@ export function MonitorSelector({
                 key={monitor.deviceName}
                 className={`flex items-center gap-1 rounded border pr-1 transition-colors ${
                   selected
-                    ? "border-accent/60 bg-accent/15 text-ink"
-                    : "border-transparent bg-canvas/50 text-ink-muted hover:border-border hover:bg-surface-hover hover:text-ink"
+                    ? "border-ink bg-surface-elevated text-ink"
+                    : "border-border bg-surface text-ink-muted hover:border-border-strong hover:bg-surface-hover hover:text-ink"
                 }`}
               >
                 <button
@@ -686,7 +707,7 @@ export function MonitorSelector({
                   <div className="flex min-w-0 items-center gap-2">
                     <Monitor
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        selected ? "text-accent-hover" : "text-ink-subtle"
+                        selected ? "text-ink" : "text-ink-subtle"
                       }`}
                       aria-hidden="true"
                     />
@@ -696,7 +717,7 @@ export function MonitorSelector({
                           {monitor.friendlyName}
                         </span>
                         {pinned && (
-                          <span className="shrink-0 rounded bg-accent/25 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-indigo-200 uppercase">
+                          <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[9px] font-bold tracking-wide text-accent-ink uppercase">
                             Pinned
                           </span>
                         )}
@@ -714,7 +735,7 @@ export function MonitorSelector({
 
                   {selected ? (
                     <Eye
-                      className="h-3.5 w-3.5 shrink-0 text-accent-hover"
+                      className="h-3.5 w-3.5 shrink-0 text-ink"
                       aria-hidden="true"
                     />
                   ) : (
@@ -738,7 +759,7 @@ export function MonitorSelector({
                   onClick={() => onTogglePinMonitor(monitor)}
                   className={`shrink-0 rounded p-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     pinned
-                      ? "text-accent-hover hover:bg-surface-hover"
+                      ? "text-ink hover:bg-surface-hover"
                       : "text-ink-subtle hover:bg-surface-hover hover:text-ink"
                   }`}
                 >
@@ -767,7 +788,7 @@ export function MonitorSelector({
       {showMultiOutputMode && (
         <div className="mt-2.5 border-t border-border pt-2.5">
           <div className="flex items-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-accent-hover" aria-hidden="true" />
+            <Layers className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
             <p className="text-[11px] font-semibold text-ink">
               {showMultiWindowMode
                 ? "Multi-Window Output"
@@ -802,7 +823,7 @@ export function MonitorSelector({
               onClick={() => onChangeMultiMonitorMode("stitched")}
               className={`rounded-xs px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 multiMonitorMode === "stitched"
-                  ? "bg-accent text-white"
+                  ? "bg-accent text-accent-ink font-bold"
                   : "text-ink-muted hover:text-ink"
               }`}
             >
@@ -815,7 +836,7 @@ export function MonitorSelector({
               onClick={() => onChangeMultiMonitorMode("separate")}
               className={`rounded-xs px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 multiMonitorMode === "separate"
-                  ? "bg-accent text-white"
+                  ? "bg-accent text-accent-ink font-bold"
                   : "text-ink-muted hover:text-ink"
               }`}
             >
@@ -824,6 +845,29 @@ export function MonitorSelector({
           </div>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className={`rounded-[7px] border border-border bg-canvas p-2.5 ${className}`}>
+        {bodyContent}
+      </div>
+    );
+  }
+
+  return (
+    <ObsDock
+      title="Sources"
+      headerRight={
+        <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+          {badgeText}
+        </span>
+      }
+      footer={footer}
+      className={className}
+    >
+      {bodyContent}
     </ObsDock>
   );
 }

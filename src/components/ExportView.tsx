@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Film,
   FolderOpen,
@@ -20,7 +21,6 @@ import {
   formatDurationPrecise,
   formatInterval,
   formatSpeedup,
-  formatTimestampShort,
 } from "../lib/format";
 import {
   EXPORT_CODEC_CONTAINERS,
@@ -42,7 +42,6 @@ import {
   type StartExportRequest,
 } from "../lib/tauri";
 import { ExportPreviewStage } from "./ExportPreviewStage";
-import { ObsDock } from "./ObsDock";
 
 interface ExportViewProps {
   settings: CaptureSettings;
@@ -65,18 +64,26 @@ interface ExportViewProps {
   onClearExportLogs: () => void;
 }
 
-const DEFAULT_DOCKS_HEIGHT = 310;
-const MIN_DOCKS_HEIGHT = 220;
-const MAX_DOCKS_HEIGHT = 480;
 const FPS_PRESETS = [24, 30, 60];
 const DURATION_PRESETS = [15, 30, 60];
-const RESOLUTION_OPTIONS: { id: ExportResolution; label: string; cap: number | null }[] = [
-  { id: "original", label: "Original", cap: null },
-  { id: "4k", label: "4K", cap: 2160 },
-  { id: "1440p", label: "1440p", cap: 1440 },
-  { id: "1080p", label: "1080p", cap: 1080 },
-  { id: "720p", label: "720p", cap: 720 },
+const RESOLUTION_OPTIONS: {
+  id: ExportResolution;
+  label: string;
+  shortLabel: string;
+  cap: number | null;
+}[] = [
+  { id: "original", label: "Original", shortLabel: "Orig", cap: null },
+  { id: "4k", label: "4K", shortLabel: "4K", cap: 2160 },
+  { id: "1440p", label: "1440p", shortLabel: "1440p", cap: 1440 },
+  { id: "1080p", label: "1080p", shortLabel: "1080p", cap: 1080 },
+  { id: "720p", label: "720p", shortLabel: "720p", cap: 720 },
 ];
+const CODEC_SHORT_LABEL: Record<ExportCodec, string> = {
+  h264: "H.264",
+  h265: "H.265",
+  vp9: "VP9",
+  av1: "AV1",
+};
 const TIMESTAMP_FORMAT_OPTIONS: {
   id: ExportTimestampFormat;
   label: string;
@@ -157,15 +164,15 @@ export function ExportView({
   const [trimStart, setTrimStart] = useState<number>(0);
   const [trimEnd, setTrimEnd] = useState<number>(0);
   const [outputName, setOutputName] = useState<string>("");
-  const [docksHeight, setDocksHeight] = useState<number>(DEFAULT_DOCKS_HEIGHT);
   const [logsExpanded, setLogsExpanded] = useState<boolean>(false);
+  const [renderRightTab, setRenderRightTab] = useState<"console" | "profile">(
+    "console",
+  );
   const [startPending, setStartPending] = useState<boolean>(false);
 
-  const dragStateRef = useRef<{ startY: number; startHeight: number } | null>(
-    null,
-  );
   const prevInspectedDirRef = useRef<string | null>(null);
   const prevCaptureStateRef = useRef<CaptureStats["state"]>(captureStats.state);
+  const liveConsoleRef = useRef<HTMLDivElement | null>(null);
 
   const exportSettings = settings.export;
 
@@ -186,7 +193,10 @@ export function ExportView({
 
         const tracks = info.tracks;
         const firstTrack = tracks[0] ?? null;
-        if (!preserveTrimAndTrack || prevInspectedDirRef.current !== info.sourceDir) {
+        if (
+          !preserveTrimAndTrack ||
+          prevInspectedDirRef.current !== info.sourceDir
+        ) {
           prevInspectedDirRef.current = info.sourceDir;
           setActiveTrackId(firstTrack?.id ?? "");
           setBatchMode(false);
@@ -239,26 +249,15 @@ export function ExportView({
     }
   }, [captureStats.state, selectedSourceDir, loadSourceDetails]);
 
-  // Horizontal splitter drag handler.
+  const isRunning =
+    exportStatus.state === "preparing" || exportStatus.state === "encoding";
+
+  // Keep live console scrolled to latest log entry during active renders.
   useEffect(() => {
-    const handlePointerMove = (event: PointerEvent) => {
-      const drag = dragStateRef.current;
-      if (!drag) return;
-      const deltaY = drag.startY - event.clientY;
-      setDocksHeight(
-        Math.min(MAX_DOCKS_HEIGHT, Math.max(MIN_DOCKS_HEIGHT, drag.startHeight + deltaY)),
-      );
-    };
-    const handlePointerUp = () => {
-      dragStateRef.current = null;
-    };
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-    };
-  }, []);
+    if (isRunning && renderRightTab === "console" && liveConsoleRef.current) {
+      liveConsoleRef.current.scrollTop = liveConsoleRef.current.scrollHeight;
+    }
+  }, [exportLogs.length, isRunning, renderRightTab]);
 
   const updateExportSettings = useCallback(
     (patch: Partial<ExportSettings>) => {
@@ -363,10 +362,6 @@ export function ExportView({
       )
     : null;
 
-  const targetFramesInDurationMode = Math.max(
-    1,
-    exportSettings.targetDurationSec * exportSettings.fps,
-  );
   const estimatedDurationSec =
     selectedFrameCount === 0
       ? 0
@@ -384,18 +379,6 @@ export function ExportView({
   const speedupLabel = sourceInfo?.intervalMs
     ? formatSpeedup(sourceInfo.intervalMs, effectiveFpsForSpeedup)
     : "—";
-
-  const framePlanSummary =
-    selectedFrameCount === 0
-      ? "0 frames"
-      : exportSettings.timingMode === "fixedFps"
-        ? `${selectedFrameCount} frames @ ${exportSettings.fps} FPS`
-        : selectedFrameCount > targetFramesInDurationMode
-          ? `Subsamples ${targetFramesInDurationMode} of ${selectedFrameCount} frames`
-          : `Stretches ${selectedFrameCount} frames across ${exportSettings.targetDurationSec}s`;
-
-  const isRunning =
-    exportStatus.state === "preparing" || exportStatus.state === "encoding";
 
   const activeCaptureDirKey =
     captureStats.state !== "idle"
@@ -417,6 +400,35 @@ export function ExportView({
     return activeTrack && activeTrack.frameCount > 0 ? [activeTrack.id] : [];
   }, [sourceInfo, batchMode, batchTrackIds, activeTrack]);
 
+  const queueTracks = useMemo(() => {
+    if (sourceInfo && effectiveTracksToExport.length > 0) {
+      return effectiveTracksToExport
+        .map((id) => sourceInfo.tracks.find((t) => t.id === id))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t));
+    }
+    if (activeTrack) {
+      return [activeTrack];
+    }
+    return [];
+  }, [sourceInfo, effectiveTracksToExport, activeTrack]);
+
+  const encodingPreviewTrack = useMemo(() => {
+    if (!sourceInfo || sourceInfo.tracks.length === 0) return activeTrack;
+    if (exportStatus.currentTrackLabel) {
+      const matched = sourceInfo.tracks.find(
+        (t) => t.label === exportStatus.currentTrackLabel,
+      );
+      if (matched) return matched;
+    }
+    return queueTracks[exportStatus.trackIndex] ?? activeTrack;
+  }, [
+    sourceInfo,
+    exportStatus.currentTrackLabel,
+    exportStatus.trackIndex,
+    queueTracks,
+    activeTrack,
+  ]);
+
   const canExport =
     !isRunning &&
     !startPending &&
@@ -429,6 +441,7 @@ export function ExportView({
     if (!sourceInfo || !canExport) return;
     setStartPending(true);
     setActionError(null);
+    setRenderRightTab("console");
     try {
       await onStartExport({
         sourceDir: sourceInfo.sourceDir,
@@ -449,7 +462,8 @@ export function ExportView({
   };
 
   const selectedInSessionList = sessions.some(
-    (s) => normalizePathKey(s.sessionDir) === normalizePathKey(selectedSourceDir),
+    (s) =>
+      normalizePathKey(s.sessionDir) === normalizePathKey(selectedSourceDir),
   );
   const crfMeta = EXPORT_CODEC_CRF_META[exportSettings.codec];
   const supportedContainers = EXPORT_CODEC_CONTAINERS[exportSettings.codec];
@@ -457,70 +471,534 @@ export function ExportView({
     exportSettings.exportDirOverride ??
     defaultExportsDir ??
     "Default OS application exports folder";
+  const targetOutputFilename = `${
+    outputName.trim() || sourceInfo?.name || "timelapse"
+  }.${exportSettings.container}`;
 
-  const statusBadgeClass = isRunning
-    ? "border-accent/50 bg-accent/15 text-indigo-200"
+  const activeTimestampMeta =
+    TIMESTAMP_FORMAT_OPTIONS.find(
+      (opt) => opt.id === exportSettings.timestampFormat,
+    ) ?? TIMESTAMP_FORMAT_OPTIONS[0];
+  const activeResolutionMeta =
+    RESOLUTION_OPTIONS.find((opt) => opt.id === exportSettings.resolution) ??
+    RESOLUTION_OPTIONS[0];
+
+  const outputStatusBadge = !ffmpegAvailable || isSourceActiveCapture
+    ? { label: "BLOCKED", cls: "text-red-300" }
     : exportStatus.state === "completed"
-      ? "border-ok/40 bg-emerald-950/50 text-emerald-300"
+      ? { label: "COMPLETE", cls: "text-ok" }
       : exportStatus.state === "cancelled"
-        ? "border-warn/40 bg-amber-950/40 text-amber-200"
+        ? { label: "CANCELLED", cls: "text-amber-300" }
         : exportStatus.state === "failed"
-          ? "border-rec/50 bg-rec-soft text-red-200"
-          : "border-border-strong bg-canvas text-ink-muted";
+          ? { label: "FAILED", cls: "text-red-300" }
+          : { label: "READY", cls: "text-ok" };
 
-  const statusLabel =
-    exportStatus.state === "preparing"
-      ? "Preparing"
-      : exportStatus.state === "encoding"
-        ? `${Math.round(exportStatus.percent)}%`
-        : exportStatus.state === "completed"
-          ? "Complete"
-          : exportStatus.state === "cancelled"
-            ? "Cancelled"
-            : exportStatus.state === "failed"
-              ? "Failed"
-              : "Ready";
+  const renderHeaderLeft =
+    exportStatus.trackCount > 1
+      ? `Encoding Track ${exportStatus.trackIndex + 1}/${exportStatus.trackCount} · ${
+          encodingPreviewTrack?.label ?? exportStatus.currentTrackLabel ?? ""
+        }`
+      : `Encoding · ${
+          encodingPreviewTrack?.label ??
+          exportStatus.currentTrackLabel ??
+          sourceInfo?.name ??
+          "Timelapse"
+        }`;
+  const renderHeaderRight =
+    exportStatus.totalFrames > 0
+      ? `${exportStatus.encodedFrames.toLocaleString()} / ${exportStatus.totalFrames.toLocaleString()}f`
+      : exportStatus.state === "preparing"
+        ? "Preparing"
+        : "—";
 
-  const sessionsHeaderRight = (
-    <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        disabled={sessionsLoading}
-        onClick={onRefreshSessions}
-        aria-label="Refresh sessions list"
-        className="rounded p-0.5 text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-      >
-        <RefreshCw
-          className={`h-3 w-3 ${sessionsLoading ? "animate-spin" : ""}`}
-          aria-hidden="true"
-        />
-      </button>
-      <button
-        type="button"
-        disabled={isRunning}
-        onClick={() => void handleBrowseSourceFolder()}
-        className="inline-flex items-center gap-1 rounded border border-border-strong bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:opacity-50"
-      >
-        <FolderSearch className="h-3 w-3" aria-hidden="true" />
-        Browse Folder
-      </button>
-    </div>
-  );
+  const profileCompactSummary = [
+    exportSettings.timingMode === "fixedFps"
+      ? `${exportSettings.fps} FPS`
+      : `${exportSettings.targetDurationSec}s @ ${exportSettings.fps} FPS`,
+    activeResolutionMeta.shortLabel,
+    `${CODEC_SHORT_LABEL[exportSettings.codec]} .${exportSettings.container}`,
+    `CRF ${exportSettings.crf}`,
+    `Timestamp ${exportSettings.timestampOverlayEnabled ? "ON" : "OFF"}`,
+  ].join(" · ");
 
-  const controlsHeaderRight = (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}
-    >
-      {statusLabel}
-    </span>
-  );
+  // ============================================================================
+  // MODE B: E4 ACTIVE RENDER QUEUE & BATCH STUDIO
+  // ============================================================================
+  if (isRunning) {
+    const queueDisplayCount = Math.max(
+      queueTracks.length,
+      exportStatus.trackCount || 1,
+    );
 
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden p-2.5">
+          {/* Top Row: Live Preview Card + Active Render Card */}
+          <div className="flex min-h-0 flex-[1.08] gap-2.5">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+              <ExportPreviewStage
+                sourceInfo={sourceInfo}
+                activeTrack={encodingPreviewTrack}
+                loadingSource={loadingSource}
+                currentIndex={currentIndex}
+                trimStart={safeTrimStart}
+                trimEnd={safeTrimEnd}
+                trimLocked={true}
+                timestampOverlayEnabled={exportSettings.timestampOverlayEnabled}
+                timestampFormat={exportSettings.timestampFormat}
+                encodingMode={true}
+                encodingHeaderLeft={renderHeaderLeft}
+                encodingHeaderRight={renderHeaderRight}
+                encodingProgressPct={exportStatus.percent}
+                onChangeIndex={setCurrentIndex}
+                onChangeTrim={(s, e) => {
+                  setTrimStart(s);
+                  setTrimEnd(e);
+                }}
+                onBrowseFolder={() => void handleBrowseSourceFolder()}
+              />
+            </section>
+
+            {/* Top-Right: Active Render Hero Card */}
+            <section className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-surface xl:w-[392px]">
+              <header className="flex h-[34px] shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-3 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+                <span className="text-ink">Active Render</span>
+                <span className="font-mono text-ink tabular-nums">
+                  {exportStatus.etaSec !== null
+                    ? `ETA ${exportStatus.etaSec}s`
+                    : exportStatus.state === "preparing"
+                      ? "Preparing"
+                      : "Encoding"}
+                </span>
+              </header>
+
+              <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[10px] font-bold tracking-[0.05em] text-ink-subtle uppercase">
+                      {exportStatus.trackCount > 1
+                        ? `Track ${exportStatus.trackIndex + 1} of ${exportStatus.trackCount} · ${
+                            exportStatus.currentTrackLabel ?? ""
+                          }`
+                        : (exportStatus.currentTrackLabel ??
+                          sourceInfo?.name ??
+                          "Preparing job...")}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[32px] leading-[1.1] font-extrabold text-ink tabular-nums">
+                      {exportStatus.percent.toFixed(1)}%
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 text-right font-mono tabular-nums">
+                    <p className="text-[13px] font-bold text-ink">
+                      {exportStatus.encodingFps !== null
+                        ? `${exportStatus.encodingFps.toFixed(1)} fps`
+                        : "— fps"}
+                    </p>
+                    <p className="text-[10.5px] text-ink-muted">
+                      {exportStatus.speed ? `${exportStatus.speed} speed` : "—"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-2 overflow-hidden rounded-full border border-border bg-canvas">
+                  <div
+                    className="h-full bg-accent transition-all duration-150"
+                    style={{
+                      width: `${Math.min(100, Math.max(2, exportStatus.percent))}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="rounded-[5px] border border-border bg-canvas px-2.5 py-2">
+                    <p className="text-[9px] font-semibold tracking-[0.06em] text-ink-subtle uppercase">
+                      Encoded
+                    </p>
+                    <p className="mt-0.5 font-mono text-[14px] font-bold text-ink tabular-nums">
+                      {exportStatus.encodedFrames.toLocaleString()} /{" "}
+                      {exportStatus.totalFrames.toLocaleString()}f
+                    </p>
+                  </div>
+
+                  <div className="min-w-0 rounded-[5px] border border-border bg-canvas px-2.5 py-2">
+                    <p className="text-[9px] font-semibold tracking-[0.06em] text-ink-subtle uppercase">
+                      Target Output
+                    </p>
+                    <p
+                      className="mt-1 truncate font-mono text-[11.5px] font-bold text-ink"
+                      title={targetOutputFilename}
+                    >
+                      {targetOutputFilename}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void onCancelExport()}
+                  className="mt-auto flex w-full items-center justify-center gap-1.5 rounded-md border border-rec/55 bg-rec-soft px-3.5 py-2 text-[11.5px] font-bold text-[#ff8a80] transition-colors hover:bg-red-900/50"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  Cancel Export
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {/* Bottom Row: Batch Track Queue + FFmpeg Console/Profile */}
+          <div className="grid min-h-[200px] flex-[0.92] grid-cols-[0.9fr_1.15fr] gap-2.5">
+            {/* Bottom-Left: Batch Track Queue */}
+            <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+              <header className="flex h-[34px] shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-3 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+                <span className="text-ink">Batch Track Queue</span>
+                <span className="font-mono text-ink-muted tabular-nums">
+                  {queueDisplayCount} {queueDisplayCount === 1 ? "TRACK" : "TRACKS"}
+                </span>
+              </header>
+
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2.5">
+                <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                  {queueTracks.length > 0 ? (
+                    queueTracks.map((track, idx) => {
+                      const isDone = idx < exportStatus.trackIndex;
+                      const isCurrent = idx === exportStatus.trackIndex;
+                      const targetDims = computeEvenTargetEstimate(
+                        track.width,
+                        track.height,
+                        exportSettings.resolution,
+                      );
+                      const dimsText =
+                        targetDims &&
+                        (targetDims.width !== track.width ||
+                          targetDims.height !== track.height)
+                          ? `${track.width}×${track.height} → ${targetDims.width}×${targetDims.height}`
+                          : `${track.width}×${track.height}`;
+
+                      return (
+                        <div
+                          key={track.id}
+                          className={`grid grid-cols-[18px_1fr_auto_auto] items-center gap-2 rounded-[5px] border px-2.5 py-1.5 text-[11px] ${
+                            isCurrent
+                              ? "border-accent bg-surface-elevated"
+                              : "border-border bg-canvas"
+                          }`}
+                        >
+                          <span
+                            className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] font-mono text-[9px] font-extrabold ${
+                              isCurrent
+                                ? "bg-accent text-accent-ink"
+                                : isDone
+                                  ? "bg-emerald-950 text-ok ring-1 ring-ok/40"
+                                  : "bg-surface-elevated text-ink-muted"
+                            }`}
+                          >
+                            {isDone ? (
+                              <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                            ) : isCurrent ? (
+                              "▶"
+                            ) : (
+                              idx + 1
+                            )}
+                          </span>
+
+                          <div className="min-w-0">
+                            <p
+                              className={`truncate font-semibold ${
+                                isCurrent || isDone ? "text-ink" : "text-ink-muted"
+                              }`}
+                            >
+                              {idx + 1}. {track.label}
+                            </p>
+                            <p className="truncate font-mono text-[9.5px] text-ink-subtle tabular-nums">
+                              {dimsText} · {track.frameCount.toLocaleString()}f
+                            </p>
+                          </div>
+
+                          <span
+                            className={`font-mono text-[10.5px] font-bold tabular-nums ${
+                              isCurrent ? "text-ink" : "text-ink-subtle"
+                            }`}
+                          >
+                            {isDone
+                              ? "100%"
+                              : isCurrent
+                                ? `${exportStatus.percent.toFixed(1)}%`
+                                : "0%"}
+                          </span>
+
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                              isCurrent
+                                ? "border-accent bg-accent text-accent-ink font-bold"
+                                : isDone
+                                  ? "border-ok/40 bg-emerald-950/35 text-ok"
+                                  : "border-border-strong bg-surface-elevated text-ink-muted"
+                            }`}
+                          >
+                            {isDone ? "Done" : isCurrent ? "Encoding" : "Queued"}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="grid grid-cols-[18px_1fr_auto_auto] items-center gap-2 rounded-[5px] border border-accent bg-surface-elevated px-2.5 py-1.5 text-[11px]">
+                      <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] bg-accent font-mono text-[9px] font-extrabold text-accent-ink">
+                        ▶
+                      </span>
+                      <span className="truncate font-semibold text-ink">
+                        {exportStatus.currentTrackLabel ?? "Active Export"}
+                      </span>
+                      <span className="font-mono text-[10.5px] font-bold text-ink tabular-nums">
+                        {exportStatus.percent.toFixed(1)}%
+                      </span>
+                      <span className="rounded border border-accent bg-accent px-1.5 py-0.5 font-mono text-[9px] font-bold text-accent-ink">
+                        Encoding
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center justify-between gap-2 rounded-[5px] border border-border bg-canvas px-2.5 py-1.5 text-[10.5px]">
+                  <span className="shrink-0 text-ink-muted">Profile</span>
+                  <span
+                    className="truncate font-mono font-semibold text-ink tabular-nums"
+                    title={profileCompactSummary}
+                  >
+                    {profileCompactSummary}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Bottom-Right: FFmpeg Console / Profile Card */}
+            <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+              <header className="flex h-[34px] shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-3 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+                <span className="text-ink">
+                  {renderRightTab === "console"
+                    ? "FFmpeg Console"
+                    : "Export Profile"}
+                </span>
+
+                <div
+                  role="tablist"
+                  aria-label="Render details view"
+                  className="inline-grid grid-flow-col gap-0.5 rounded-[5px] border border-border bg-canvas p-0.5 font-sans tracking-normal normal-case"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={renderRightTab === "profile"}
+                    onClick={() => setRenderRightTab("profile")}
+                    className={`rounded-[3px] px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                      renderRightTab === "profile"
+                        ? "bg-accent text-accent-ink"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Profile
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={renderRightTab === "console"}
+                    onClick={() => setRenderRightTab("console")}
+                    className={`rounded-[3px] px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                      renderRightTab === "console"
+                        ? "bg-accent text-accent-ink"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    FFmpeg Console ({exportLogs.length})
+                  </button>
+                </div>
+              </header>
+
+              {renderRightTab === "console" ? (
+                <div
+                  ref={liveConsoleRef}
+                  role="tabpanel"
+                  aria-label="FFmpeg Console"
+                  className="min-h-0 flex-1 overflow-y-auto bg-canvas p-2.5 font-mono text-[10.5px] leading-[1.55] text-ink-muted"
+                >
+                  {exportLogs.length === 0 ? (
+                    <p className="text-ink-subtle">
+                      Waiting for FFmpeg output...
+                    </p>
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {exportLogs.map((entry, idx) => (
+                        <li
+                          key={`${entry.timestamp}-${idx}`}
+                          className="flex gap-2"
+                        >
+                          <span className="shrink-0 text-ink-subtle">
+                            [{entry.timestamp}]
+                          </span>
+                          <span
+                            className={
+                              entry.level === "error"
+                                ? "break-all text-red-300"
+                                : entry.level === "warn"
+                                  ? "break-all text-amber-300"
+                                  : "break-all text-ink-muted"
+                            }
+                          >
+                            {entry.message}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : (
+                <div
+                  role="tabpanel"
+                  aria-label="Export Profile"
+                  className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2 overflow-y-auto bg-canvas p-3 text-[11px]"
+                >
+                  <div className="rounded-[5px] border border-border bg-surface px-2.5 py-2">
+                    <p className="text-[9.5px] text-ink-subtle uppercase">
+                      Timing &amp; Rate
+                    </p>
+                    <p className="mt-0.5 font-mono font-semibold text-ink">
+                      {exportSettings.timingMode === "fixedFps"
+                        ? `Fixed ${exportSettings.fps} FPS`
+                        : `Fit ${exportSettings.targetDurationSec}s @ ${exportSettings.fps} FPS`}
+                    </p>
+                  </div>
+                  <div className="rounded-[5px] border border-border bg-surface px-2.5 py-2">
+                    <p className="text-[9.5px] text-ink-subtle uppercase">
+                      Resolution
+                    </p>
+                    <p className="mt-0.5 font-mono font-semibold text-ink">
+                      {activeResolutionMeta.label}
+                      {estimatedDims
+                        ? ` (${estimatedDims.width}×${estimatedDims.height})`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="rounded-[5px] border border-border bg-surface px-2.5 py-2">
+                    <p className="text-[9.5px] text-ink-subtle uppercase">
+                      Codec &amp; Quality
+                    </p>
+                    <p className="mt-0.5 font-mono font-semibold text-ink">
+                      {CODEC_SHORT_LABEL[exportSettings.codec]} .
+                      {exportSettings.container} · CRF {exportSettings.crf} ·{" "}
+                      {exportSettings.speedPreset}
+                    </p>
+                  </div>
+                  <div className="rounded-[5px] border border-border bg-surface px-2.5 py-2">
+                    <p className="text-[9.5px] text-ink-subtle uppercase">
+                      Timestamp Overlay
+                    </p>
+                    <p className="mt-0.5 font-mono font-semibold text-ink">
+                      {exportSettings.timestampOverlayEnabled
+                        ? activeTimestampMeta.label
+                        : "Disabled"}
+                    </p>
+                  </div>
+                  <div className="col-span-2 rounded-[5px] border border-border bg-surface px-2.5 py-2">
+                    <p className="text-[9.5px] text-ink-subtle uppercase">
+                      Exports Folder
+                    </p>
+                    <p
+                      className="mt-0.5 truncate font-mono text-[10px] text-ink-muted"
+                      title={effectiveExportsDirLabel}
+                    >
+                      {effectiveExportsDirLabel}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // MODE A: E2 STEP-FLOW WORKBENCH (READY / SCRUBBING / COMPLETED / ERROR)
+  // ============================================================================
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas">
+      {/* Slim Top Pipeline Command Bar */}
+      <header className="flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-3.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-[12.5px] font-bold text-ink">
+            Export Pipeline
+          </span>
+          <span className="text-border-strong">/</span>
+          <span className="truncate font-mono text-[11.5px] text-ink-muted">
+            {sourceInfo ? sourceInfo.name : "No Source"}
+            {activeTrack && sourceInfo?.isSeparateMode
+              ? ` · ${
+                  batchMode
+                    ? `${effectiveTracksToExport.length} tracks (batch)`
+                    : activeTrack.label
+                }`
+              : ""}
+          </span>
+          {sourceInfo && !sourceInfo.isDesklapseSession && (
+            <span className="shrink-0 rounded border border-border-strong bg-surface-elevated px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+              External
+            </span>
+          )}
+        </div>
+
+        <div className="hidden items-center gap-2 rounded-full border border-border-strong bg-canvas px-3 py-1 font-mono text-[10.5px] text-ink-muted tabular-nums lg:flex">
+          <span>
+            {estimatedDims
+              ? `${estimatedDims.width}×${estimatedDims.height}`
+              : "—"}
+          </span>
+          <span className="text-border-strong">·</span>
+          <span>{selectedFrameCount.toLocaleString()}f</span>
+          <span className="text-border-strong">·</span>
+          <strong className="font-bold text-ink">
+            {formatDurationPrecise(estimatedDurationSec)}
+            {speedupLabel !== "—" ? ` (${speedupLabel})` : ""}
+          </strong>
+          <span className="text-border-strong">·</span>
+          <span>
+            {CODEC_SHORT_LABEL[exportSettings.codec]} .{exportSettings.container}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={logsExpanded}
+            onClick={() => setLogsExpanded((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
+              logsExpanded
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-border-strong bg-surface-elevated text-ink hover:bg-surface-hover"
+            }`}
+          >
+            <Terminal className="h-3 w-3" aria-hidden="true" />
+            FFmpeg Log ({exportLogs.length})
+          </button>
+
+          <button
+            type="button"
+            disabled={!canExport}
+            onClick={() => void handleStart()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-[11.5px] font-bold text-accent-ink shadow-sm transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Film className="h-3.5 w-3.5" aria-hidden="true" />
+            {effectiveTracksToExport.length > 1
+              ? `Export ${effectiveTracksToExport.length} Tracks`
+              : "Export Timelapse"}
+          </button>
+        </div>
+      </header>
+
       {(inspectError || actionError) && (
         <div
           role="alert"
-          className="mx-2 mt-2 flex shrink-0 items-start justify-between gap-3 rounded-md border border-rec/40 bg-rec-soft/60 px-3 py-2 text-xs text-red-100"
+          className="mx-2.5 mt-2 flex shrink-0 items-start justify-between gap-3 rounded-md border border-rec/40 bg-rec-soft px-3 py-2 text-xs text-red-100"
         >
           <div className="flex items-start gap-2">
             <AlertCircle
@@ -542,265 +1020,263 @@ export function ExportView({
         </div>
       )}
 
-      {/* Frame Scrubber & Preview Canvas */}
-      <ExportPreviewStage
-        sourceInfo={sourceInfo}
-        activeTrack={activeTrack}
-        loadingSource={loadingSource}
-        currentIndex={currentIndex}
-        trimStart={safeTrimStart}
-        trimEnd={safeTrimEnd}
-        trimLocked={isRunning}
-        timestampOverlayEnabled={exportSettings.timestampOverlayEnabled}
-        timestampFormat={exportSettings.timestampFormat}
-        onChangeIndex={setCurrentIndex}
-        onChangeTrim={(s, e) => {
-          setTrimStart(s);
-          setTrimEnd(e);
-        }}
-        onBrowseFolder={() => void handleBrowseSourceFolder()}
-      />
+      {/* 2-Row Workbench Bento Grid */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden p-2.5">
+        {/* Top Row: Preview Stage + Card 1 (Source & Tracks) */}
+        <div className="flex min-h-0 flex-[1.12] gap-2.5">
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+            <ExportPreviewStage
+              sourceInfo={sourceInfo}
+              activeTrack={activeTrack}
+              loadingSource={loadingSource}
+              currentIndex={currentIndex}
+              trimStart={safeTrimStart}
+              trimEnd={safeTrimEnd}
+              trimLocked={false}
+              timestampOverlayEnabled={exportSettings.timestampOverlayEnabled}
+              timestampFormat={exportSettings.timestampFormat}
+              encodingMode={false}
+              onChangeIndex={setCurrentIndex}
+              onChangeTrim={(s, e) => {
+                setTrimStart(s);
+                setTrimEnd(e);
+              }}
+              onBrowseFolder={() => void handleBrowseSourceFolder()}
+            />
+          </section>
 
-      {/* Contextual Export Summary Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-y border-border bg-surface px-3 py-1 text-xs">
-        <div className="flex min-w-0 items-center gap-2">
-          <Film className="h-3.5 w-3.5 shrink-0 text-accent-hover" aria-hidden="true" />
-          <span className="truncate font-semibold text-ink">
-            {sourceInfo ? sourceInfo.name : "No Source"}
-          </span>
-          {sourceInfo && !sourceInfo.isDesklapseSession && (
-            <span className="rounded bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-              External Folder
-            </span>
-          )}
-          {activeTrack && sourceInfo?.isSeparateMode && (
-            <span className="truncate text-[11px] text-ink-muted">
-              · {batchMode ? `${effectiveTracksToExport.length} tracks (batch)` : activeTrack.label}
-            </span>
-          )}
-        </div>
+          {/* Card 1: Source & Tracks */}
+          <section className="flex w-[312px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+            <header className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-2.5 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+              <span className="flex items-center gap-1.5 text-ink">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-accent font-mono text-[9.5px] font-extrabold text-accent-ink">
+                  1
+                </span>
+                Source &amp; Tracks
+              </span>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[11px] text-ink-muted tabular-nums">
-          <span>
-            {estimatedDims ? `${estimatedDims.width}×${estimatedDims.height}` : "—"}
-          </span>
-          <span className="text-border-strong">·</span>
-          <span>{selectedFrameCount}f</span>
-          <span className="text-border-strong">·</span>
-          <span className="text-ink">{formatDurationPrecise(estimatedDurationSec)}</span>
-          {speedupLabel !== "—" && (
-            <>
-              <span className="text-border-strong">·</span>
-              <span>{speedupLabel} speed</span>
-            </>
-          )}
-          <span className="text-border-strong">·</span>
-          <span className="uppercase">
-            {exportSettings.codec} / .{exportSettings.container}
-          </span>
-        </div>
-      </div>
+              <div className="flex items-center gap-1 font-sans tracking-normal normal-case">
+                <button
+                  type="button"
+                  disabled={sessionsLoading}
+                  onClick={onRefreshSessions}
+                  aria-label="Refresh sessions list"
+                  className="rounded p-1 text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${sessionsLoading ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleBrowseSourceFolder()}
+                  className="inline-flex items-center gap-1 rounded border border-border-strong bg-canvas px-1.5 py-0.5 text-[10px] font-semibold text-ink transition-colors hover:bg-surface-hover"
+                >
+                  <FolderSearch className="h-3 w-3" aria-hidden="true" />
+                  Browse Folder
+                </button>
+              </div>
+            </header>
 
-      {/* Draggable Horizontal Splitter */}
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize export docks"
-        onPointerDown={(e) => {
-          dragStateRef.current = {
-            startY: e.clientY,
-            startHeight: docksHeight,
-          };
-        }}
-        className="flex h-1.5 shrink-0 cursor-row-resize items-center justify-center bg-canvas transition-colors hover:bg-accent/35"
-      >
-        <span className="h-0.5 w-10 rounded-full bg-border-strong" />
-      </div>
-
-      {/* OBS-Style 4-Dock Studio Grid */}
-      <div
-        style={{ height: `${docksHeight}px` }}
-        className="flex shrink-0 gap-1.5 overflow-x-auto bg-canvas px-1.5 pb-1.5"
-      >
-        {/* Dock 1: Sessions & Source */}
-        <ObsDock
-          title="Sessions & Source"
-          headerRight={sessionsHeaderRight}
-          className="min-w-[240px] flex-[1.15]"
-        >
-          <div className="space-y-2.5">
-            {sourceInfo?.isSeparateMode && sourceInfo.tracks.length > 1 && (
-              <div className="space-y-1.5 rounded border border-border bg-canvas/70 p-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                    <Layers className="h-3 w-3 text-accent-hover" aria-hidden="true" />
-                    Separate Tracks
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Track export mode"
-                    className="grid grid-cols-2 gap-0.5 rounded border border-border bg-surface p-0.5"
-                  >
-                    <button
-                      type="button"
-                      disabled={isRunning}
-                      aria-pressed={!batchMode}
-                      onClick={() => setBatchMode(false)}
-                      className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-50 ${
-                        !batchMode
-                          ? "bg-accent text-white"
-                          : "text-ink-muted hover:text-ink"
-                      }`}
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+              {sourceInfo?.isSeparateMode && sourceInfo.tracks.length > 1 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="flex items-center gap-1 text-[10.5px] font-medium text-ink-muted">
+                      <Layers className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
+                      Separate Tracks
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Track export mode"
+                      className="inline-grid grid-flow-col gap-0.5 rounded-[5px] border border-border bg-canvas p-0.5"
                     >
-                      Single Track
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isRunning}
-                      aria-pressed={batchMode}
-                      onClick={() => setBatchMode(true)}
-                      className={`rounded-xs px-1.5 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-50 ${
-                        batchMode
-                          ? "bg-accent text-white"
-                          : "text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      All Tracks (Batch)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  {sourceInfo.tracks.map((track) => {
-                    const isPreviewed = activeTrack?.id === track.id;
-                    const checked = batchTrackIds.includes(track.id);
-                    return (
-                      <div
-                        key={track.id}
-                        className={`flex items-center justify-between gap-2 rounded border px-2 py-1 transition-colors ${
-                          isPreviewed
-                            ? "border-accent bg-accent/15"
-                            : "border-border bg-surface/60 hover:border-border-strong"
+                      <button
+                        type="button"
+                        aria-pressed={!batchMode}
+                        onClick={() => setBatchMode(false)}
+                        className={`rounded-[3px] px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          !batchMode
+                            ? "bg-accent text-accent-ink"
+                            : "text-ink-muted hover:text-ink"
                         }`}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                          {batchMode && (
-                            <input
-                              type="checkbox"
-                              aria-label={`Include track ${track.label}`}
-                              disabled={isRunning}
-                              checked={checked}
-                              onChange={() => handleToggleBatchTrack(track.id)}
-                              className="h-3.5 w-3.5 shrink-0 accent-accent"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleSelectTrack(track.id)}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <p className="truncate text-[11px] font-medium text-ink">
-                              {track.label}
-                            </p>
-                          </button>
+                        Single Track
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="All Tracks (Batch)"
+                        aria-pressed={batchMode}
+                        onClick={() => setBatchMode(true)}
+                        className={`rounded-[3px] px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          batchMode
+                            ? "bg-accent text-accent-ink"
+                            : "text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        All (Batch)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {sourceInfo.tracks.map((track) => {
+                      const isPreviewed = activeTrack?.id === track.id;
+                      const checked = batchTrackIds.includes(track.id);
+                      return (
+                        <div
+                          key={track.id}
+                          className={`flex items-center justify-between gap-1.5 rounded-[5px] border px-2 py-1.5 transition-colors ${
+                            isPreviewed
+                              ? "border-accent bg-surface-elevated"
+                              : "border-border bg-canvas hover:border-border-strong"
+                          }`}
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            {batchMode && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Include track ${track.label}`}
+                                checked={checked}
+                                onChange={() => handleToggleBatchTrack(track.id)}
+                                className="h-3 w-3 shrink-0 accent-accent"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTrack(track.id)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <p
+                                className={`truncate text-[10.5px] font-bold ${
+                                  isPreviewed ? "text-ink" : "text-ink-muted"
+                                }`}
+                              >
+                                {track.label}
+                              </p>
+                            </button>
+                          </div>
+                          <span className="shrink-0 font-mono text-[9.5px] text-ink-subtle tabular-nums">
+                            {track.frameCount}f
+                          </span>
                         </div>
-                        <span className="shrink-0 font-mono text-[10px] text-ink-muted">
-                          {track.frameCount}f · {track.width}×{track.height}
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {selectedSourceDir && !selectedInSessionList && (
+                <div className="rounded-[5px] border border-accent bg-surface-elevated px-2.5 py-1.5">
+                  <p className="truncate text-[11px] font-bold text-ink">
+                    {sourceInfo?.name ?? "Custom Image Folder"}
+                  </p>
+                  <p
+                    className="mt-0.5 truncate font-mono text-[9.5px] text-ink-muted"
+                    title={selectedSourceDir}
+                  >
+                    {selectedSourceDir}
+                  </p>
+                </div>
+              )}
+
+              <p className="text-[10px] font-bold tracking-[0.04em] text-ink-subtle uppercase">
+                Recent Sessions
+              </p>
+
+              {sessions.length === 0 ? (
+                <div className="rounded-[5px] border border-dashed border-border-strong bg-canvas px-3 py-4 text-center text-[11px] text-ink-muted">
+                  No recorded capture sessions found. Use Browse Folder to open any image directory.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {sessions.map((session) => {
+                    const selected =
+                      normalizePathKey(session.sessionDir) ===
+                      normalizePathKey(selectedSourceDir);
+                    const recording =
+                      Boolean(activeCaptureDirKey) &&
+                      normalizePathKey(session.sessionDir) ===
+                        activeCaptureDirKey;
+                    return (
+                      <button
+                        key={session.sessionDir}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => onSelectSourceDir(session.sessionDir)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-[5px] border px-2.5 py-1.5 text-left transition-colors ${
+                          selected
+                            ? "border-accent bg-surface-elevated"
+                            : "border-border bg-canvas hover:border-border-strong"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p
+                              className={`truncate text-[11px] font-semibold ${
+                                selected ? "text-ink" : "text-ink-muted"
+                              }`}
+                            >
+                              {session.name}
+                            </p>
+                            {recording && (
+                              <span className="shrink-0 rounded bg-rec-soft px-1 py-0.5 font-mono text-[9px] font-semibold text-red-200 ring-1 ring-rec/40">
+                                Recording
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 font-mono text-[9.5px] text-ink-subtle tabular-nums">
+                            {session.frameCount}f ·{" "}
+                            {formatInterval(session.intervalMs)} ·{" "}
+                            {session.imageFormat.toUpperCase()}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-[9.5px] text-ink-muted tabular-nums">
+                          {formatBytes(session.totalBytes)}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+          </section>
+        </div>
 
-            {selectedSourceDir && !selectedInSessionList && (
-              <div className="rounded border border-accent bg-accent/15 px-2 py-1.5">
-                <p className="truncate text-[11px] font-semibold text-ink">
-                  {sourceInfo?.name ?? "Custom Image Folder"}
-                </p>
-                <p
-                  className="mt-0.5 truncate font-mono text-[10px] text-ink-muted"
-                  title={selectedSourceDir}
-                >
-                  {selectedSourceDir}
-                </p>
-              </div>
-            )}
+        {/* Bottom Row: Step 2 (Timing, Scale & Overlay), Step 3 (Encoding), Step 4 (Output & Summary) */}
+        <div className="grid min-h-[224px] flex-[0.94] grid-cols-3 gap-2.5">
+          {/* Card 2: Timing, Scale & Overlay */}
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+            <header className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-2.5 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+              <span className="flex items-center gap-1.5 text-ink">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-accent font-mono text-[9.5px] font-extrabold text-accent-ink">
+                  2
+                </span>
+                Timing, Scale &amp; Overlay
+              </span>
+              <span className="font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+                {estimatedDims
+                  ? `${estimatedDims.width}×${estimatedDims.height}`
+                  : "—"}
+              </span>
+            </header>
 
-            {sessions.length === 0 ? (
-              <div className="rounded border border-dashed border-border-strong bg-canvas/50 p-3 text-center text-[11px] text-ink-muted">
-                No recorded capture sessions found. Use Browse Folder to open any image directory.
-              </div>
-            ) : (
-              <div className="space-y-1">
-                {sessions.map((session) => {
-                  const selected =
-                    normalizePathKey(session.sessionDir) ===
-                    normalizePathKey(selectedSourceDir);
-                  const recording =
-                    Boolean(activeCaptureDirKey) &&
-                    normalizePathKey(session.sessionDir) === activeCaptureDirKey;
-                  return (
-                    <button
-                      key={session.sessionDir}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => onSelectSourceDir(session.sessionDir)}
-                      className={`flex w-full items-center justify-between gap-2 rounded border px-2 py-1.5 text-left transition-colors ${
-                        selected
-                          ? "border-accent bg-accent/15"
-                          : "border-border bg-canvas/60 hover:border-border-strong hover:bg-surface-elevated"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="truncate text-[11px] font-semibold text-ink">
-                            {session.name}
-                          </p>
-                          {recording && (
-                            <span className="shrink-0 rounded bg-rec-soft px-1 py-0.5 font-mono text-[9px] font-semibold text-red-200 ring-1 ring-rec/40">
-                              Recording
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
-                          {session.frameCount}f · {formatInterval(session.intervalMs)} ·{" "}
-                          {session.imageFormat.toUpperCase()}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right font-mono text-[10px] text-ink-subtle">
-                        <p>{formatBytes(session.totalBytes)}</p>
-                        <p>{formatTimestampShort(session.updatedAt)}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </ObsDock>
-
-        {/* Dock 2: Timing & Scale */}
-        <ObsDock title="Timing & Scale" className="min-w-[245px] flex-[1.15]">
-          <div className="space-y-3">
-            <div>
-              <p className="text-[11px] font-medium text-ink-muted">
-                Speed Mode
-              </p>
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">
               <div
                 role="group"
                 aria-label="Export speed mode"
-                className="mt-1 grid grid-cols-2 gap-1 rounded border border-border bg-canvas p-0.5"
+                className="grid w-full grid-cols-2 gap-0.5 rounded-[5px] border border-border bg-canvas p-0.5"
               >
                 <button
                   type="button"
-                  disabled={isRunning}
                   aria-pressed={exportSettings.timingMode === "fixedFps"}
-                  onClick={() => updateExportSettings({ timingMode: "fixedFps" })}
-                  className={`rounded-xs px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                  onClick={() =>
+                    updateExportSettings({ timingMode: "fixedFps" })
+                  }
+                  className={`rounded-[3px] px-2 py-1 text-[10.5px] font-semibold transition-colors ${
                     exportSettings.timingMode === "fixedFps"
-                      ? "bg-accent text-white"
+                      ? "bg-accent text-accent-ink"
                       : "text-ink-muted hover:text-ink"
                   }`}
                 >
@@ -808,56 +1284,49 @@ export function ExportView({
                 </button>
                 <button
                   type="button"
-                  disabled={isRunning}
                   aria-pressed={exportSettings.timingMode === "targetDuration"}
                   onClick={() =>
                     updateExportSettings({ timingMode: "targetDuration" })
                   }
-                  className={`rounded-xs px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                  className={`rounded-[3px] px-2 py-1 text-[10.5px] font-semibold transition-colors ${
                     exportSettings.timingMode === "targetDuration"
-                      ? "bg-accent text-white"
+                      ? "bg-accent text-accent-ink"
                       : "text-ink-muted hover:text-ink"
                   }`}
                 >
                   Fit to Duration
                 </button>
               </div>
-            </div>
 
-            {exportSettings.timingMode === "targetDuration" && (
-              <div>
-                <p className="text-[11px] font-medium text-ink-muted">
-                  Target Duration
-                </p>
-                <div className="mt-1 flex flex-wrap items-center gap-1">
-                  {DURATION_PRESETS.map((sec) => {
-                    const active = exportSettings.targetDurationSec === sec;
-                    return (
-                      <button
-                        key={sec}
-                        type="button"
-                        disabled={isRunning}
-                        aria-pressed={active}
-                        onClick={() =>
-                          updateExportSettings({ targetDurationSec: sec })
-                        }
-                        className={`rounded border px-2 py-1 font-mono text-[11px] transition-colors disabled:opacity-50 ${
-                          active
-                            ? "border-accent bg-accent text-white"
-                            : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
-                        }`}
-                      >
-                        {sec}s
-                      </button>
-                    );
-                  })}
-                  <label className="ml-auto flex items-center gap-1 text-[11px] text-ink-muted">
+              {exportSettings.timingMode === "targetDuration" && (
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] text-ink-muted">Duration</span>
+                  <div className="flex items-center gap-1">
+                    {DURATION_PRESETS.map((sec) => {
+                      const active = exportSettings.targetDurationSec === sec;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            updateExportSettings({ targetDurationSec: sec })
+                          }
+                          className={`rounded border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                            active
+                              ? "border-accent bg-accent font-bold text-accent-ink"
+                              : "border-border-strong bg-surface-elevated text-ink-muted hover:text-ink"
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      );
+                    })}
                     <input
                       type="number"
                       aria-label="Target duration seconds"
                       min={1}
                       max={3600}
-                      disabled={isRunning}
                       value={exportSettings.targetDurationSec}
                       onChange={(e) => {
                         const val = Number.parseInt(e.target.value, 10);
@@ -867,47 +1336,42 @@ export function ExportView({
                           });
                         }
                       }}
-                      className="w-16 rounded border border-border-strong bg-canvas px-2 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none disabled:opacity-50"
+                      className="w-12 rounded border border-border-strong bg-surface-elevated px-1.5 py-0.5 text-center font-mono text-[10px] text-ink tabular-nums focus:border-accent focus:outline-none"
                     />
-                    <span>sec</span>
-                  </label>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            <div>
-              <p className="text-[11px] font-medium text-ink-muted">
-                {exportSettings.timingMode === "targetDuration"
-                  ? "Playback Frame Rate"
-                  : "Output Frame Rate"}
-              </p>
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                {FPS_PRESETS.map((fps) => {
-                  const active = exportSettings.fps === fps;
-                  return (
-                    <button
-                      key={fps}
-                      type="button"
-                      disabled={isRunning}
-                      aria-pressed={active}
-                      onClick={() => updateExportSettings({ fps })}
-                      className={`rounded border px-2 py-1 font-mono text-[11px] transition-colors disabled:opacity-50 ${
-                        active
-                          ? "border-accent bg-accent text-white"
-                          : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      {fps} FPS
-                    </button>
-                  );
-                })}
-                <label className="ml-auto flex items-center gap-1 text-[11px] text-ink-muted">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] text-ink-muted">
+                  {exportSettings.timingMode === "targetDuration"
+                    ? "Playback FPS"
+                    : "Output FPS"}
+                </span>
+                <div className="flex items-center gap-1">
+                  {FPS_PRESETS.map((fps) => {
+                    const active = exportSettings.fps === fps;
+                    return (
+                      <button
+                        key={fps}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updateExportSettings({ fps })}
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                          active
+                            ? "border-accent bg-accent font-bold text-accent-ink"
+                            : "border-border-strong bg-surface-elevated text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        {fps} FPS
+                      </button>
+                    );
+                  })}
                   <input
                     type="number"
                     aria-label="Custom export FPS"
                     min={1}
                     max={120}
-                    disabled={isRunning}
                     value={exportSettings.fps}
                     onChange={(e) => {
                       const val = Number.parseInt(e.target.value, 10);
@@ -917,195 +1381,165 @@ export function ExportView({
                         });
                       }
                     }}
-                    className="w-14 rounded border border-border-strong bg-canvas px-2 py-1 font-mono text-[11px] text-ink focus:border-accent focus:outline-none disabled:opacity-50"
+                    className="w-11 rounded border border-border-strong bg-surface-elevated px-1 py-0.5 text-center font-mono text-[10px] text-ink tabular-nums focus:border-accent focus:outline-none"
                   />
-                  <span>fps</span>
-                </label>
+                </div>
               </div>
-            </div>
 
-            <div>
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-medium text-ink-muted">
-                  Output Resolution
-                </p>
-                {estimatedDims && (
-                  <span className="font-mono text-[10px] text-ink-muted">
-                    {estimatedDims.width}×{estimatedDims.height}
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 grid grid-cols-5 gap-1">
+              <div className="grid grid-cols-5 gap-1">
                 {RESOLUTION_OPTIONS.map((opt) => {
                   const active = exportSettings.resolution === opt.id;
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={isRunning}
+                      aria-label={opt.label}
                       aria-pressed={active}
                       onClick={() =>
                         updateExportSettings({ resolution: opt.id })
                       }
-                      className={`rounded border px-1.5 py-1 text-[10px] font-medium transition-colors disabled:opacity-50 ${
+                      className={`rounded border px-1 py-1 font-mono text-[10px] transition-colors ${
                         active
-                          ? "border-accent bg-accent text-white"
-                          : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
+                          ? "border-accent bg-accent font-bold text-accent-ink"
+                          : "border-border-strong bg-surface-elevated text-ink-muted hover:text-ink"
                       }`}
                     >
-                      {opt.label}
+                      {opt.shortLabel}
                     </button>
                   );
                 })}
               </div>
+
+              <div className="mt-auto rounded-[5px] border border-border bg-canvas px-2.5 py-2">
+                <label
+                  htmlFor="toggle-export-timestamp"
+                  className="flex cursor-pointer items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-ink">
+                      Timestamp Overlay
+                    </p>
+                    <p className="truncate font-mono text-[9.5px] text-ink-muted">
+                      {exportSettings.timestampOverlayEnabled
+                        ? `${activeTimestampMeta.label} · Bottom-Right`
+                        : "Off · Bottom-Right"}
+                    </p>
+                  </div>
+                  <div className="relative inline-flex shrink-0 items-center">
+                    <input
+                      id="toggle-export-timestamp"
+                      type="checkbox"
+                      checked={exportSettings.timestampOverlayEnabled}
+                      onChange={(e) =>
+                        updateExportSettings({
+                          timestampOverlayEnabled: e.target.checked,
+                        })
+                      }
+                      className="peer sr-only"
+                    />
+                    <span className="h-4 w-7 rounded-full bg-border-strong transition-colors peer-checked:bg-accent" />
+                    <span className="pointer-events-none absolute top-0.5 left-0.5 h-3 w-3 rounded-full bg-ink transition-transform peer-checked:translate-x-3 peer-checked:bg-accent-ink" />
+                  </div>
+                </label>
+
+                {exportSettings.timestampOverlayEnabled && (
+                  <div
+                    role="group"
+                    aria-label="Timestamp format"
+                    className="mt-2 grid grid-cols-2 gap-1 border-t border-border pt-2"
+                  >
+                    {TIMESTAMP_FORMAT_OPTIONS.map((opt) => {
+                      const active = exportSettings.timestampFormat === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          title={opt.sample}
+                          onClick={() =>
+                            updateExportSettings({ timestampFormat: opt.id })
+                          }
+                          className={`rounded border px-1.5 py-1 text-[10px] font-medium transition-colors ${
+                            active
+                              ? "border-accent bg-accent font-semibold text-accent-ink"
+                              : "border-border-strong bg-surface-elevated text-ink-muted hover:text-ink"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
+          </section>
 
-            <div className="rounded border border-border bg-canvas/50 p-2">
-              <label
-                htmlFor="toggle-export-timestamp"
-                className="flex cursor-pointer items-start justify-between gap-2"
-              >
+          {/* Card 3: Encoding */}
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+            <header className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-2.5 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+              <span className="flex items-center gap-1.5 text-ink">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-accent font-mono text-[9.5px] font-extrabold text-accent-ink">
+                  3
+                </span>
+                Encoding
+              </span>
+              <span className="font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+                CRF {exportSettings.crf}
+              </span>
+            </header>
+
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5">
+              <div className="grid grid-cols-[1fr_auto] items-center gap-1.5">
                 <div>
-                  <p className="text-[11px] font-medium text-ink">
-                    Timestamp Overlay
-                  </p>
-                  <p className="text-[10px] text-ink-subtle">
-                    Burn each frame&apos;s capture timestamp at bottom-right.
-                  </p>
+                  <label htmlFor="export-codec-select" className="sr-only">
+                    Video Codec
+                  </label>
+                  <select
+                    id="export-codec-select"
+                    value={exportSettings.codec}
+                    onChange={(e) =>
+                      handleCodecChange(e.target.value as ExportCodec)
+                    }
+                    className="w-full rounded border border-border-strong bg-canvas px-2 py-1 text-[11px] text-ink focus:border-accent focus:outline-none"
+                  >
+                    {(Object.keys(EXPORT_CODEC_CRF_META) as ExportCodec[]).map(
+                      (codec) => (
+                        <option key={codec} value={codec}>
+                          {EXPORT_CODEC_CRF_META[codec].label}
+                        </option>
+                      ),
+                    )}
+                  </select>
                 </div>
-                <input
-                  id="toggle-export-timestamp"
-                  type="checkbox"
-                  disabled={isRunning}
-                  checked={exportSettings.timestampOverlayEnabled}
-                  onChange={(e) =>
-                    updateExportSettings({
-                      timestampOverlayEnabled: e.target.checked,
-                    })
-                  }
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-border-strong bg-canvas accent-accent"
-                />
-              </label>
 
-              {exportSettings.timestampOverlayEnabled && (
                 <div
                   role="group"
-                  aria-label="Timestamp format"
-                  className="mt-2 grid grid-cols-2 gap-1 border-t border-border pt-2"
+                  aria-label="Export container format"
+                  className="inline-grid grid-flow-col gap-0.5 rounded-[5px] border border-border bg-canvas p-0.5"
                 >
-                  {TIMESTAMP_FORMAT_OPTIONS.map((opt) => {
-                    const active = exportSettings.timestampFormat === opt.id;
+                  {supportedContainers.map((container) => {
+                    const active = exportSettings.container === container;
                     return (
                       <button
-                        key={opt.id}
+                        key={container}
                         type="button"
-                        disabled={isRunning}
                         aria-pressed={active}
-                        title={opt.sample}
-                        onClick={() =>
-                          updateExportSettings({ timestampFormat: opt.id })
-                        }
-                        className={`rounded border px-1.5 py-1 text-[10px] font-medium transition-colors disabled:opacity-50 ${
+                        onClick={() => updateExportSettings({ container })}
+                        className={`rounded-[3px] px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
                           active
-                            ? "border-accent bg-accent text-white"
-                            : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
+                            ? "bg-accent text-accent-ink"
+                            : "text-ink-muted hover:text-ink"
                         }`}
                       >
-                        {opt.label}
+                        .{container}
                       </button>
                     );
                   })}
                 </div>
-              )}
-            </div>
-
-            <div className="rounded border border-border bg-canvas/70 px-2.5 py-2 text-[11px]">
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Resulting Video</span>
-                <span className="font-mono font-semibold text-ink">
-                  {formatDurationPrecise(estimatedDurationSec)}
-                  {speedupLabel !== "—" ? ` (${speedupLabel})` : ""}
-                </span>
-              </div>
-              <p className="mt-0.5 text-[10px] text-ink-subtle">
-                {framePlanSummary} · even padding
-                {exportSettings.timestampOverlayEnabled ? " · timestamp" : ""}
-              </p>
-            </div>
-          </div>
-        </ObsDock>
-
-        {/* Dock 3: Encoding */}
-        <ObsDock title="Encoding" className="min-w-[240px] flex-[1.1]">
-          <div className="space-y-3">
-            <div>
-              <label
-                htmlFor="export-codec-select"
-                className="text-[11px] font-medium text-ink-muted"
-              >
-                Video Codec
-              </label>
-              <select
-                id="export-codec-select"
-                disabled={isRunning}
-                value={exportSettings.codec}
-                onChange={(e) =>
-                  handleCodecChange(e.target.value as ExportCodec)
-                }
-                className="mt-1 w-full rounded border border-border-strong bg-canvas px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none disabled:opacity-50"
-              >
-                {(Object.keys(EXPORT_CODEC_CRF_META) as ExportCodec[]).map(
-                  (codec) => (
-                    <option key={codec} value={codec}>
-                      {EXPORT_CODEC_CRF_META[codec].label}
-                    </option>
-                  ),
-                )}
-              </select>
-            </div>
-
-            <div>
-              <p className="text-[11px] font-medium text-ink-muted">
-                Container
-              </p>
-              <div
-                role="group"
-                aria-label="Export container format"
-                className="mt-1 flex flex-wrap gap-1"
-              >
-                {supportedContainers.map((container) => {
-                  const active = exportSettings.container === container;
-                  return (
-                    <button
-                      key={container}
-                      type="button"
-                      disabled={isRunning}
-                      aria-pressed={active}
-                      onClick={() => updateExportSettings({ container })}
-                      className={`rounded border px-2.5 py-1 font-mono text-[11px] uppercase transition-colors disabled:opacity-50 ${
-                        active
-                          ? "border-accent bg-accent text-white"
-                          : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      .{container}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-ink-muted">
-                  Quality (CRF)
-                </span>
-                <span className="font-mono font-semibold text-ink">
-                  CRF {exportSettings.crf}
-                </span>
               </div>
 
-              <div className="mt-1 grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
                     { label: "High", value: crfMeta.high },
@@ -1118,314 +1552,248 @@ export function ExportView({
                     <button
                       key={preset.label}
                       type="button"
-                      disabled={isRunning}
+                      aria-label={preset.label}
                       aria-pressed={active}
                       onClick={() =>
                         updateExportSettings({ crf: preset.value })
                       }
-                      className={`rounded border px-1.5 py-1 text-[10px] font-medium transition-colors disabled:opacity-50 ${
+                      className={`rounded border px-1.5 py-1 text-[10px] font-medium transition-colors ${
                         active
-                          ? "border-accent bg-accent text-white"
-                          : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
+                          ? "border-accent bg-accent font-bold text-accent-ink"
+                          : "border-border-strong bg-surface-elevated text-ink-muted hover:text-ink"
                       }`}
                     >
-                      {preset.label}
+                      {preset.label} ({preset.value})
                     </button>
                   );
                 })}
               </div>
 
-              <input
-                type="range"
-                aria-label="Quality CRF slider"
-                min={crfMeta.min}
-                max={crfMeta.max}
-                disabled={isRunning}
-                value={exportSettings.crf}
-                onChange={(e) =>
-                  updateExportSettings({
-                    crf: Number.parseInt(e.target.value, 10) || crfMeta.balanced,
-                  })
-                }
-                className="mt-2 w-full cursor-pointer accent-accent disabled:opacity-50"
-              />
-              <div className="flex justify-between font-mono text-[9px] text-ink-subtle">
-                <span>Sharpest ({crfMeta.min})</span>
-                <span>Smallest ({crfMeta.max})</span>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-[11px] font-medium text-ink-muted">
-                Encoder Speed
-              </p>
-              <div className="mt-1 grid grid-cols-3 gap-1">
-                {(["fast", "medium", "slow"] as ExportSpeedPreset[]).map(
-                  (preset) => {
-                    const active = exportSettings.speedPreset === preset;
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        disabled={isRunning}
-                        aria-pressed={active}
-                        onClick={() =>
-                          updateExportSettings({ speedPreset: preset })
-                        }
-                        className={`rounded border px-2 py-1 text-[11px] capitalize transition-colors disabled:opacity-50 ${
-                          active
-                            ? "border-accent bg-accent text-white"
-                            : "border-border-strong bg-canvas text-ink-muted hover:text-ink"
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    );
-                  },
-                )}
-              </div>
-            </div>
-          </div>
-        </ObsDock>
-
-        {/* Dock 4: Output & Controls */}
-        <ObsDock
-          title="Output & Controls"
-          headerRight={controlsHeaderRight}
-          className="min-w-[260px] flex-[1.2]"
-          bodyClassName="flex flex-col justify-between gap-2.5"
-        >
-          <div className="space-y-2.5">
-            <div>
-              <label
-                htmlFor="export-filename-input"
-                className="text-[11px] font-medium text-ink-muted"
-              >
-                Output Filename
-              </label>
-              <div className="mt-1 flex items-center overflow-hidden rounded border border-border-strong bg-canvas focus-within:border-accent">
+              <div>
                 <input
-                  id="export-filename-input"
-                  type="text"
-                  disabled={isRunning}
-                  value={outputName}
-                  onChange={(e) => setOutputName(e.target.value)}
-                  placeholder={sourceInfo?.name ?? "timelapse"}
-                  className="min-w-0 flex-1 bg-transparent px-2.5 py-1 text-xs text-ink placeholder:text-ink-subtle focus:outline-none disabled:opacity-60"
+                  type="range"
+                  aria-label="Quality CRF slider"
+                  min={crfMeta.min}
+                  max={crfMeta.max}
+                  value={exportSettings.crf}
+                  onChange={(e) =>
+                    updateExportSettings({
+                      crf: Number.parseInt(e.target.value, 10) || crfMeta.balanced,
+                    })
+                  }
+                  className="w-full cursor-pointer accent-accent"
                 />
-                <span className="border-l border-border bg-surface-elevated px-2 py-1 font-mono text-[10px] text-ink-muted">
-                  .{exportSettings.container}
+                <div className="flex justify-between font-mono text-[9px] text-ink-subtle">
+                  <span>Sharpest ({crfMeta.min})</span>
+                  <span>Smallest ({crfMeta.max})</span>
+                </div>
+              </div>
+
+              <div className="mt-auto flex items-center justify-between gap-2">
+                <span className="text-[11px] text-ink-muted">
+                  Encoder Speed
+                </span>
+                <div className="inline-grid grid-flow-col gap-0.5 rounded-[5px] border border-border bg-canvas p-0.5">
+                  {(["fast", "medium", "slow"] as ExportSpeedPreset[]).map(
+                    (preset) => {
+                      const active = exportSettings.speedPreset === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            updateExportSettings({ speedPreset: preset })
+                          }
+                          className={`rounded-[3px] px-2.5 py-0.5 text-[10.5px] font-semibold capitalize transition-colors ${
+                            active
+                              ? "bg-accent text-accent-ink"
+                              : "text-ink-muted hover:text-ink"
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 4: Output & Summary */}
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+            <header className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-2.5 text-[10.5px] font-bold tracking-[0.05em] uppercase">
+              <span className="flex items-center gap-1.5 text-ink">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-accent font-mono text-[9.5px] font-extrabold text-accent-ink">
+                  4
+                </span>
+                Output &amp; Summary
+              </span>
+              <span className={`font-mono text-[10px] font-bold ${outputStatusBadge.cls}`}>
+                {outputStatusBadge.label}
+              </span>
+            </header>
+
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">
+              <div>
+                <label
+                  htmlFor="export-filename-input"
+                  className="text-[10px] font-medium text-ink-muted"
+                >
+                  Filename
+                </label>
+                <div className="mt-0.5 flex items-center overflow-hidden rounded border border-border-strong bg-canvas focus-within:border-accent">
+                  <input
+                    id="export-filename-input"
+                    type="text"
+                    aria-label="Output Filename"
+                    value={outputName}
+                    onChange={(e) => setOutputName(e.target.value)}
+                    placeholder={sourceInfo?.name ?? "timelapse"}
+                    className="min-w-0 flex-1 bg-transparent px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:outline-none"
+                  />
+                  <span className="border-l border-border bg-surface-elevated px-2 py-1 font-mono text-[10px] text-ink-muted">
+                    .{exportSettings.container}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 text-[10px] text-ink-muted">
+                  <span>Exports Folder</span>
+                  <div className="flex items-center gap-1.5">
+                    {exportSettings.exportDirOverride && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateExportSettings({ exportDirOverride: null })
+                        }
+                        title="Reset to default OS exports folder"
+                        className="rounded p-0.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleBrowseExportsDir()}
+                      className="font-semibold text-ink underline hover:text-accent-hover"
+                    >
+                      Choose
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-0.5 rounded border border-border bg-canvas px-2 py-1 font-mono text-[10px] text-ink-subtle">
+                  <p className="truncate" title={effectiveExportsDirLabel}>
+                    {effectiveExportsDirLabel}
+                  </p>
+                </div>
+              </div>
+
+              {!ffmpegAvailable && (
+                <div className="rounded border border-warn/40 bg-amber-950/35 p-2 text-[10.5px] text-amber-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">FFmpeg unavailable</span>
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="inline-flex items-center gap-1 rounded border border-warn/40 bg-amber-900/50 px-1.5 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-900/80"
+                    >
+                      <SlidersHorizontal className="h-2.5 w-2.5" aria-hidden="true" />
+                      Settings
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isSourceActiveCapture && (
+                <div className="rounded border border-rec/40 bg-rec-soft p-2 text-[10.5px] text-red-100">
+                  This session is actively recording. Stop capture before exporting it.
+                </div>
+              )}
+
+              {exportStatus.state === "failed" && exportStatus.error && (
+                <div
+                  role="alert"
+                  className="rounded border border-rec/50 bg-rec-soft p-2 text-[10.5px] text-red-100"
+                >
+                  <p className="font-semibold">Export failed</p>
+                  <p className="mt-0.5 break-words font-mono text-[9.5px]">
+                    {exportStatus.error}
+                  </p>
+                </div>
+              )}
+
+              {exportStatus.outputs.length > 0 && (
+                <div className="space-y-1.5 rounded border border-ok/40 bg-emerald-950/30 p-2">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Export Complete ({exportStatus.outputs.length} file
+                      {exportStatus.outputs.length === 1 ? "" : "s"})
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {exportStatus.outputs.map((out) => (
+                      <div
+                        key={out.outputPath}
+                        className="rounded border border-border bg-canvas/85 p-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p
+                            className="truncate font-mono text-[10px] text-ink"
+                            title={out.outputPath}
+                          >
+                            {out.outputPath.split(/[\\/]/).pop() ??
+                              out.outputPath}
+                          </p>
+                          <span className="shrink-0 font-mono text-[9.5px] text-ink-muted tabular-nums">
+                            {formatBytes(out.fileBytes)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onPlayOutput(out.outputPath)}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded bg-accent px-2 py-1 text-[10px] font-bold text-accent-ink hover:bg-accent-hover"
+                          >
+                            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                            Play Video
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRevealOutput(out.outputPath)}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-border-strong bg-surface-elevated px-2 py-1 text-[10px] font-medium text-ink hover:bg-surface-hover"
+                          >
+                            <FolderOpen className="h-3 w-3" aria-hidden="true" />
+                            Reveal in Folder
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-auto flex items-center justify-between gap-2 rounded-[5px] border border-border bg-canvas px-2.5 py-1.5 text-[10.5px]">
+                <span className="text-ink-muted">Resulting Video</span>
+                <span className="font-mono font-bold text-ink tabular-nums">
+                  {formatDurationPrecise(estimatedDurationSec)}
+                  {speedupLabel !== "—" ? ` · ${speedupLabel}` : ""} ·{" "}
+                  {selectedFrameCount.toLocaleString()}f
                 </span>
               </div>
             </div>
-
-            <div>
-              <p className="text-[11px] font-medium text-ink-muted">
-                Exports Folder
-              </p>
-              <div className="mt-1 rounded border border-border bg-canvas px-2 py-1 font-mono text-[10px] text-ink-muted">
-                <p className="truncate" title={effectiveExportsDirLabel}>
-                  {effectiveExportsDirLabel}
-                </p>
-              </div>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={isRunning}
-                  onClick={() => void handleBrowseExportsDir()}
-                  className="flex-1 rounded border border-border-strong bg-surface-elevated px-2 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover disabled:opacity-50"
-                >
-                  Choose Folder
-                </button>
-                {exportSettings.exportDirOverride && (
-                  <button
-                    type="button"
-                    disabled={isRunning}
-                    onClick={() =>
-                      updateExportSettings({ exportDirOverride: null })
-                    }
-                    title="Reset to default OS exports folder"
-                    className="shrink-0 rounded border border-border-strong bg-surface-elevated p-1 text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {!ffmpegAvailable && (
-              <div className="rounded border border-warn/40 bg-amber-950/35 p-2 text-[11px] text-amber-100">
-                <p className="font-semibold">FFmpeg unavailable</p>
-                <p className="mt-0.5 text-[10px] text-amber-200/90">
-                  Verify bundled sidecar or configure a custom binary path in Settings.
-                </p>
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="mt-1.5 inline-flex items-center gap-1 rounded border border-warn/40 bg-amber-900/50 px-2 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-900/80"
-                >
-                  <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
-                  Open Settings
-                </button>
-              </div>
-            )}
-
-            {isSourceActiveCapture && (
-              <div className="rounded border border-rec/40 bg-rec-soft/50 p-2 text-[11px] text-red-100">
-                This session is actively recording. Stop capture before exporting it.
-              </div>
-            )}
-
-            {exportStatus.state === "failed" && exportStatus.error && (
-              <div
-                role="alert"
-                className="rounded border border-rec/50 bg-rec-soft/70 p-2 text-[11px] text-red-100"
-              >
-                <p className="font-semibold">Export failed</p>
-                <p className="mt-0.5 break-words font-mono text-[10px]">
-                  {exportStatus.error}
-                </p>
-              </div>
-            )}
-
-            {isRunning && (
-              <div className="space-y-1.5 rounded border border-accent/40 bg-accent/10 p-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="truncate font-medium text-ink">
-                    {exportStatus.trackCount > 1
-                      ? `Track ${exportStatus.trackIndex + 1}/${exportStatus.trackCount}: ${exportStatus.currentTrackLabel ?? ""}`
-                      : (exportStatus.currentTrackLabel ?? "Encoding...")}
-                  </span>
-                  <span className="font-mono font-semibold text-indigo-200">
-                    {exportStatus.percent.toFixed(1)}%
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-canvas">
-                  <div
-                    className="h-full bg-accent transition-all"
-                    style={{
-                      width: `${Math.min(100, Math.max(2, exportStatus.percent))}%`,
-                    }}
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-ink-muted tabular-nums">
-                  <span>
-                    {exportStatus.encodedFrames} / {exportStatus.totalFrames}f
-                  </span>
-                  <span>
-                    {exportStatus.encodingFps !== null
-                      ? `${exportStatus.encodingFps.toFixed(1)} fps`
-                      : "—"}
-                    {exportStatus.speed ? ` · ${exportStatus.speed}` : ""}
-                    {exportStatus.etaSec !== null
-                      ? ` · ETA ${exportStatus.etaSec}s`
-                      : ""}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {!isRunning && exportStatus.outputs.length > 0 && (
-              <div className="space-y-1.5 rounded border border-ok/40 bg-emerald-950/30 p-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    Export Complete ({exportStatus.outputs.length} file
-                    {exportStatus.outputs.length === 1 ? "" : "s"})
-                  </span>
-                </div>
-                <div className="space-y-1.5">
-                  {exportStatus.outputs.map((out) => (
-                    <div
-                      key={out.outputPath}
-                      className="rounded border border-border bg-canvas/75 p-1.5"
-                    >
-                      <p
-                        className="truncate font-mono text-[10px] text-ink"
-                        title={out.outputPath}
-                      >
-                        {out.outputPath.split(/[\\/]/).pop() ?? out.outputPath}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
-                        {formatBytes(out.fileBytes)} · {out.width}×{out.height} ·{" "}
-                        {formatDurationPrecise(out.durationSec)}
-                      </p>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onPlayOutput(out.outputPath)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded bg-accent px-2 py-1 text-[10px] font-semibold text-white hover:bg-accent-hover"
-                        >
-                          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                          Play Video
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRevealOutput(out.outputPath)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-border-strong bg-surface-elevated px-2 py-1 text-[10px] font-medium text-ink hover:bg-surface-hover"
-                        >
-                          <FolderOpen className="h-3 w-3" aria-hidden="true" />
-                          Reveal in Folder
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-1.5 border-t border-border pt-2">
-            {isRunning ? (
-              <button
-                type="button"
-                onClick={() => void onCancelExport()}
-                className="flex w-full items-center justify-center gap-1.5 rounded border border-rec/40 bg-rec-soft px-3 py-2 text-xs font-semibold text-red-200 transition-colors hover:bg-red-900/60"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                Cancel Export
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!canExport}
-                onClick={() => void handleStart()}
-                className="flex w-full items-center justify-center gap-1.5 rounded bg-accent px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Film className="h-3.5 w-3.5" aria-hidden="true" />
-                {effectiveTracksToExport.length > 1
-                  ? `Export ${effectiveTracksToExport.length} Tracks`
-                  : "Export Timelapse"}
-              </button>
-            )}
-
-            <button
-              type="button"
-              aria-expanded={logsExpanded}
-              onClick={() => setLogsExpanded((prev) => !prev)}
-              className={`flex w-full items-center justify-between rounded border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                logsExpanded
-                  ? "border-accent/50 bg-accent/15 text-ink"
-                  : "border-border-strong bg-surface-elevated text-ink hover:bg-surface-hover"
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <Terminal className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                FFmpeg Console
-              </span>
-              <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-                {exportLogs.length}
-              </span>
-            </button>
-          </div>
-        </ObsDock>
+          </section>
+        </div>
       </div>
 
       {/* Collapsible FFmpeg Console Drawer */}
       {logsExpanded && (
         <section
           aria-label="FFmpeg Console"
-          className="flex h-32 shrink-0 flex-col border-t border-border bg-surface"
+          className="flex h-36 shrink-0 flex-col border-t border-border bg-surface"
         >
           <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-elevated px-3 py-1">
             <div className="flex items-center gap-2 text-[11px] font-semibold text-ink">
@@ -1487,53 +1855,6 @@ export function ExportView({
           </div>
         </section>
       )}
-
-      {/* Bottom Telemetry Status Bar */}
-      <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-border bg-surface px-3 text-[11px] text-ink-muted">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              isRunning
-                ? "animate-pulse bg-accent-hover"
-                : exportStatus.state === "completed"
-                  ? "bg-ok"
-                  : exportStatus.state === "failed"
-                    ? "bg-rec"
-                    : "bg-ink-subtle"
-            }`}
-          />
-          <span className="truncate">
-            {isRunning
-              ? `Exporting ${exportStatus.currentTrackLabel ?? "..."}`
-              : sourceInfo
-                ? `Source: ${sourceInfo.name}`
-                : "Select a session or image folder to export"}
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
-          <span>
-            Range:{" "}
-            <strong className="font-semibold text-ink">
-              {selectedFrameCount}f
-            </strong>
-          </span>
-          <span className="h-3 w-px bg-border" aria-hidden="true" />
-          <span>
-            Duration:{" "}
-            <strong className="font-semibold text-ink">
-              {formatDurationPrecise(estimatedDurationSec)}
-            </strong>
-          </span>
-          <span className="hidden h-3 w-px bg-border sm:inline-block" aria-hidden="true" />
-          <span className="hidden sm:inline">
-            Profile:{" "}
-            <strong className="font-semibold text-ink uppercase">
-              {exportSettings.codec} · CRF {exportSettings.crf}
-            </strong>
-          </span>
-        </div>
-      </footer>
     </div>
   );
 }

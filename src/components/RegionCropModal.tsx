@@ -163,7 +163,7 @@ export function RegionCropModal({
         </div>
 
         {notice && (
-          <p className="mt-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-indigo-200">
+          <p className="mt-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-ink">
             {notice}
           </p>
         )}
@@ -311,7 +311,7 @@ export function RegionCropModal({
                 clampValues(activeMonitor, xInput, yInput, wInput, hInput),
               )
             }
-            className="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover"
+            className="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
           >
             Apply Area
           </button>

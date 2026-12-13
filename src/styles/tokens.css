@@ -4,23 +4,24 @@
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-canvas: #0b0d10;
-  --color-surface: #12161d;
-  --color-surface-elevated: #181d26;
-  --color-surface-hover: #202734;
-  --color-border: #252c39;
-  --color-border-strong: #374154;
+  --color-canvas: #09090b;
+  --color-surface: #111113;
+  --color-surface-elevated: #18181b;
+  --color-surface-hover: #27272a;
+  --color-border: #27272a;
+  --color-border-strong: #3f3f46;
 
-  --color-ink: #f3f5f8;
-  --color-ink-muted: #98a2b3;
-  --color-ink-subtle: #667085;
+  --color-ink: #fafafa;
+  --color-ink-muted: #a1a1aa;
+  --color-ink-subtle: #71717a;
 
-  --color-accent: #6366f1;
-  --color-accent-hover: #818cf8;
-  --color-rec: #ef4444;
-  --color-rec-soft: #3a1419;
+  --color-accent: #fafafa;
+  --color-accent-hover: #e4e4e7;
+  --color-accent-ink: #09090b;
+  --color-rec: #ff3b30;
+  --color-rec-soft: #2e1111;
   --color-warn: #f59e0b;
-  --color-ok: #10b981;
+  --color-ok: #22c55e;
 }
 
 :root {

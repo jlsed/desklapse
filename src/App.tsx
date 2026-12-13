@@ -3,7 +3,7 @@ import { CaptureView } from "./components/CaptureView";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { ExportView } from "./components/ExportView";
 import { PlaceholderView } from "./components/PlaceholderView";
-import { TopBar, type NavTab } from "./components/TopBar";
+import { NavRail, type NavTab } from "./components/NavRail";
 import {
   isAppPinned,
   togglePinnedApp,
@@ -703,8 +703,8 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
-      <TopBar
+    <div className="flex h-screen flex-row overflow-hidden bg-canvas text-ink">
+      <NavRail
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         captureStats={stats}
@@ -712,7 +712,7 @@ export function App() {
       />
 
       {activeTab === "capture" ? (
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <CaptureView
             settings={settings}
             monitors={monitors}
@@ -760,7 +760,7 @@ export function App() {
           />
         </main>
       ) : activeTab === "export" ? (
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <ExportView
             settings={settings}
             sessions={sessions}
@@ -785,7 +785,7 @@ export function App() {
           />
         </main>
       ) : (
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="min-w-0 flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-5xl">
             {activeTab === "gif" && (
               <PlaceholderView
