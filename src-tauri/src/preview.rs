@@ -48,6 +48,8 @@ pub struct PreviewFrameRequest {
     pub region: Option<CaptureRegion>,
     #[serde(default)]
     pub selected_windows: Vec<SelectedWindowTarget>,
+    #[serde(default)]
+    pub blocked_windows: Vec<SelectedWindowTarget>,
     #[serde(default = "default_preview_max_width")]
     pub max_width: u32,
     #[serde(default = "default_preview_max_height")]
@@ -321,8 +323,14 @@ pub fn capture_preview_jpeg(request: &PreviewFrameRequest) -> Result<Vec<u8>, St
             } else {
                 WindowSelectionMode::AllVisible
             };
+            let excluded_ids: HashSet<u32> = request
+                .blocked_windows
+                .iter()
+                .map(|w| w.window_id)
+                .filter(|&id| id != 0)
+                .collect();
             let mut tracker = WindowActivityTracker::new();
-            match capture_tracked_windows(&mut slots, &HashSet::new(), mode, &mut tracker)? {
+            match capture_tracked_windows(&mut slots, &excluded_ids, mode, &mut tracker)? {
                 WindowCaptureTick::Captured { frames, .. } => {
                     let composite = stitch_frames(frames)?;
                     encode_preview_jpeg(

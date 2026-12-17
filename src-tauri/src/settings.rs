@@ -459,6 +459,8 @@ pub struct CaptureSettings {
     pub target_mode: CaptureTargetMode,
     pub region: Option<CaptureRegion>,
     pub selected_windows: Vec<SelectedWindowTarget>,
+    #[serde(default)]
+    pub blocked_windows: Vec<SelectedWindowTarget>,
     #[serde(default = "default_true")]
     pub minimize_to_tray: bool,
     #[serde(default = "default_hotkey_toggle_pause")]
@@ -492,6 +494,7 @@ impl Default for CaptureSettings {
             target_mode: CaptureTargetMode::Monitors,
             region: None,
             selected_windows: Vec::new(),
+            blocked_windows: Vec::new(),
             minimize_to_tray: true,
             hotkey_toggle_pause: default_hotkey_toggle_pause(),
             hotkey_stop: default_hotkey_stop(),
@@ -504,6 +507,28 @@ fn normalize_optional_path(value: Option<String>) -> Option<String> {
     value
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+fn sanitize_window_targets(windows: Vec<SelectedWindowTarget>) -> Vec<SelectedWindowTarget> {
+    let mut unique_windows = Vec::with_capacity(windows.len());
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_fallback_keys = std::collections::HashSet::new();
+    for mut win in windows {
+        win.app_name = win.app_name.trim().to_string();
+        win.title = win.title.trim().to_string();
+        if win.window_id == 0 && win.app_name.is_empty() && win.title.is_empty() {
+            continue;
+        }
+        if win.window_id != 0 {
+            if !seen_ids.insert(win.window_id) {
+                continue;
+            }
+        } else if !seen_fallback_keys.insert((win.app_name.clone(), win.title.clone())) {
+            continue;
+        }
+        unique_windows.push(win);
+    }
+    unique_windows
 }
 
 impl CaptureSettings {
@@ -568,25 +593,8 @@ impl CaptureSettings {
             Some(r)
         });
 
-        let mut unique_windows = Vec::with_capacity(self.selected_windows.len());
-        let mut seen_ids = std::collections::HashSet::new();
-        let mut seen_fallback_keys = std::collections::HashSet::new();
-        for mut win in self.selected_windows {
-            win.app_name = win.app_name.trim().to_string();
-            win.title = win.title.trim().to_string();
-            if win.window_id == 0 && win.app_name.is_empty() && win.title.is_empty() {
-                continue;
-            }
-            if win.window_id != 0 {
-                if !seen_ids.insert(win.window_id) {
-                    continue;
-                }
-            } else if !seen_fallback_keys.insert((win.app_name.clone(), win.title.clone())) {
-                continue;
-            }
-            unique_windows.push(win);
-        }
-        self.selected_windows = unique_windows;
+        self.selected_windows = sanitize_window_targets(self.selected_windows);
+        self.blocked_windows = sanitize_window_targets(self.blocked_windows);
         self.export = self.export.sanitized();
         self
     }
@@ -768,6 +776,7 @@ mod tests {
                     title: "Work".to_string(),
                 },
             ],
+            blocked_windows: Vec::new(),
             minimize_to_tray: false,
             hotkey_toggle_pause: Some("  ".to_string()),
             hotkey_stop: Some(" Ctrl+Shift+X ".to_string()),
@@ -1032,5 +1041,67 @@ mod tests {
         assert!(cleaned.has_app("aseprite"));
         assert!(!cleaned.has_app("   "));
         assert!(!cleaned.is_empty());
+    }
+
+    #[test]
+    fn legacy_settings_default_blocked_windows_and_sanitize_dedupes() {
+        let dir = temp_test_dir("blocked_windows");
+        let path = dir.join("settings.json");
+
+        // Legacy settings without blockedWindows field default cleanly to empty.
+        fs::write(&path, r#"{"intervalMs": 2000}"#).expect("write legacy");
+        let loaded = load_settings_from_path(&path).expect("load legacy");
+        assert!(loaded.blocked_windows.is_empty());
+
+        let dirty = CaptureSettings {
+            blocked_windows: vec![
+                SelectedWindowTarget {
+                    window_id: 0,
+                    app_name: "   ".to_string(),
+                    title: " ".to_string(),
+                },
+                SelectedWindowTarget {
+                    window_id: 42,
+                    app_name: " Google Chrome ".to_string(),
+                    title: " Personal ".to_string(),
+                },
+                SelectedWindowTarget {
+                    window_id: 42,
+                    app_name: "Google Chrome".to_string(),
+                    title: "Duplicate Handle".to_string(),
+                },
+                SelectedWindowTarget {
+                    window_id: 0,
+                    app_name: " Code ".to_string(),
+                    title: " Secret ".to_string(),
+                },
+                SelectedWindowTarget {
+                    window_id: 0,
+                    app_name: "Code".to_string(),
+                    title: "Secret".to_string(),
+                },
+            ],
+            ..CaptureSettings::default()
+        };
+
+        save_settings_to_path(&path, &dirty).expect("save dirty");
+        let reloaded = load_settings_from_path(&path).expect("reload");
+        assert_eq!(
+            reloaded.blocked_windows,
+            vec![
+                SelectedWindowTarget {
+                    window_id: 42,
+                    app_name: "Google Chrome".to_string(),
+                    title: "Personal".to_string(),
+                },
+                SelectedWindowTarget {
+                    window_id: 0,
+                    app_name: "Code".to_string(),
+                    title: "Secret".to_string(),
+                },
+            ]
+        );
+
+        let _ = fs::remove_dir_all(dir);
     }
 }

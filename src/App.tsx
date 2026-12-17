@@ -6,6 +6,8 @@ import { PlaceholderView } from "./components/PlaceholderView";
 import { NavRail, type NavTab } from "./components/NavRail";
 import {
   isAppPinned,
+  pruneBlockedWindows,
+  toggleBlockedWindow,
   togglePinnedApp,
   togglePinnedMonitor,
 } from "./lib/persistentSources";
@@ -210,6 +212,10 @@ export function App() {
             prev.selectedWindows,
             resp.windows,
           ),
+          blockedWindows: reconcileSelectedWindows(
+            prev.blockedWindows ?? [],
+            resp.windows,
+          ),
         }));
       }
     } catch (err) {
@@ -400,6 +406,12 @@ export function App() {
                 windowResp.windows,
               )
             : (loadedSettings.selectedWindows ?? []),
+          blockedWindows: windowResp.supported
+            ? reconcileSelectedWindows(
+                loadedSettings.blockedWindows ?? [],
+                windowResp.windows,
+              )
+            : (loadedSettings.blockedWindows ?? []),
           export: {
             ...DEFAULT_EXPORT_SETTINGS,
             ...(loadedSettings.export ?? {}),
@@ -505,6 +517,12 @@ export function App() {
 
   const handleToggleWindow = (win: WindowInfo) => {
     if (isAppPinned(pinnedSourcesRef.current, win.appName)) {
+      handleUpdateSettings({
+        blockedWindows: toggleBlockedWindow(
+          settingsRef.current.blockedWindows ?? [],
+          win,
+        ),
+      });
       return;
     }
     const matchesTarget = (s: SelectedWindowTarget) =>
@@ -526,6 +544,9 @@ export function App() {
           ...settings.selectedWindows,
           { windowId: win.id, appName: win.appName, title: win.title },
         ],
+        blockedWindows: (settings.blockedWindows ?? []).filter(
+          (b) => !matchesTarget(b),
+        ),
       });
     }
   };
@@ -536,14 +557,15 @@ export function App() {
 
   const handleTogglePinApp = useCallback(
     (appName: string) => {
-      const { pins, selectedWindows } = togglePinnedApp(
+      const { pins, selectedWindows, blockedWindows } = togglePinnedApp(
         pinnedSourcesRef.current,
         settingsRef.current.selectedWindows,
         appName,
+        settingsRef.current.blockedWindows ?? [],
       );
       pinnedSourcesRef.current = pins;
       setPinnedSources(pins);
-      handleUpdateSettings({ selectedWindows });
+      handleUpdateSettings({ selectedWindows, blockedWindows });
     },
     [handleUpdateSettings],
   );
@@ -600,6 +622,10 @@ export function App() {
         targetMode: settings.targetMode,
         region: settings.region,
         selectedWindows: settings.selectedWindows,
+        blockedWindows: pruneBlockedWindows(
+          settings.blockedWindows ?? [],
+          pinnedSourcesRef.current,
+        ),
         persistentSources: pinnedSourcesRef.current,
       });
       prevStateRef.current = nextStats.state;

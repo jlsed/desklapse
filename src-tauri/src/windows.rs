@@ -162,12 +162,45 @@ pub struct WindowCapturePlan {
     pub any_open: bool,
 }
 
-/// Plans initial window capture targets and privacy exclusions from one-off selections and pinned apps.
+/// Resolves blocklisted targets to live window IDs (handle match first, then exact `app_name` + `title`).
+pub fn resolve_blocked_window_ids(
+    blocked: &[SelectedWindowTarget],
+    live: &[WindowInfo],
+) -> HashSet<u32> {
+    let mut ids = HashSet::new();
+    for target in blocked {
+        if target.window_id != 0
+            && let Some(win) = live.iter().find(|w| w.id == target.window_id)
+        {
+            ids.insert(win.id);
+            continue;
+        }
+        let target_app = target.app_name.trim();
+        let target_title = target.title.trim();
+        if target_app.is_empty() || target_title.is_empty() {
+            continue;
+        }
+        for win in live {
+            if win.app_name.trim().eq_ignore_ascii_case(target_app)
+                && win.title.trim().eq_ignore_ascii_case(target_title)
+            {
+                ids.insert(win.id);
+            }
+        }
+    }
+    ids
+}
+
+/// Plans initial window capture targets and privacy exclusions from one-off selections, pinned apps,
+/// and blocklisted windows.
 pub fn plan_window_capture(
     requested: &[SelectedWindowTarget],
     pinned: &[PersistentAppSource],
+    blocked: &[SelectedWindowTarget],
     live: &[WindowInfo],
 ) -> Result<WindowCapturePlan, String> {
+    let blocked_ids = resolve_blocked_window_ids(blocked, live);
+
     let pinned_set: HashSet<String> = pinned
         .iter()
         .map(|p| p.app_name.trim().to_ascii_lowercase())
@@ -176,7 +209,10 @@ pub fn plan_window_capture(
 
     let one_off_requested: Vec<SelectedWindowTarget> = requested
         .iter()
-        .filter(|w| !pinned_set.contains(&w.app_name.trim().to_ascii_lowercase()))
+        .filter(|w| {
+            !(pinned_set.contains(&w.app_name.trim().to_ascii_lowercase())
+                || (w.window_id != 0 && blocked_ids.contains(&w.window_id)))
+        })
         .cloned()
         .collect();
 
@@ -187,25 +223,26 @@ pub fn plan_window_capture(
         );
     }
 
-    let empty_excluded = HashSet::new();
     let matches = match_window_targets(
         live,
         &one_off_requested,
-        &empty_excluded,
+        &blocked_ids,
         |w| w.id,
         |w| &w.app_name,
         |w| &w.title,
         |w| w.is_minimized,
     );
 
-    let mut reserved_ids = HashSet::new();
+    let mut selected_or_bound_ids = HashSet::new();
+    let mut binding_reserved = blocked_ids.clone();
     let mut targets = Vec::with_capacity(one_off_requested.len() + pinned.len());
     let mut any_open = false;
 
     for (idx, req_win) in one_off_requested.iter().enumerate() {
         if let Some(WindowMatchResult::Matched { live_index, .. }) = matches.get(idx) {
             let live_win = &live[*live_index];
-            reserved_ids.insert(live_win.id);
+            selected_or_bound_ids.insert(live_win.id);
+            binding_reserved.insert(live_win.id);
             any_open = true;
             targets.push(SelectedWindowTarget {
                 window_id: live_win.id,
@@ -239,11 +276,16 @@ pub fn plan_window_capture(
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(bound_id) =
-            resolve_persistent_app_binding(&binding_candidates, trimmed, 0, &[], &reserved_ids)
-            && let Some(live_win) = live.iter().find(|w| w.id == bound_id)
+        if let Some(bound_id) = resolve_persistent_app_binding(
+            &binding_candidates,
+            trimmed,
+            0,
+            &[],
+            &binding_reserved,
+        ) && let Some(live_win) = live.iter().find(|w| w.id == bound_id)
         {
-            reserved_ids.insert(live_win.id);
+            selected_or_bound_ids.insert(live_win.id);
+            binding_reserved.insert(live_win.id);
             any_open = true;
             targets.push(SelectedWindowTarget {
                 window_id: live_win.id,
@@ -262,8 +304,9 @@ pub fn plan_window_capture(
     let excluded_peer_ids: HashSet<u32> = live
         .iter()
         .filter(|w| {
-            !reserved_ids.contains(&w.id)
-                && !pinned_set.contains(&w.app_name.trim().to_ascii_lowercase())
+            blocked_ids.contains(&w.id)
+                || (!selected_or_bound_ids.contains(&w.id)
+                    && !pinned_set.contains(&w.app_name.trim().to_ascii_lowercase()))
         })
         .map(|w| w.id)
         .collect();
@@ -779,17 +822,46 @@ fn waiting_reason_for_counts(
     minimized_count: usize,
     missing_count: usize,
     missing_pinned_apps: &[String],
+    blocked_pinned_apps: &[String],
 ) -> String {
-    if minimized_count == 0 && !missing_pinned_apps.is_empty() {
-        let noun = if missing_pinned_apps.len() == 1 {
-            "app"
-        } else {
-            "apps"
-        };
-        return format!(
-            "Waiting for pinned {noun} to open: {}",
-            missing_pinned_apps.join(", ")
-        );
+    if minimized_count == 0 {
+        if !blocked_pinned_apps.is_empty() && missing_pinned_apps.is_empty() {
+            let noun = if blocked_pinned_apps.len() == 1 {
+                "app"
+            } else {
+                "apps"
+            };
+            return format!(
+                "Waiting for an unblocked window of pinned {noun}: {}",
+                blocked_pinned_apps.join(", ")
+            );
+        }
+        if !blocked_pinned_apps.is_empty() && !missing_pinned_apps.is_empty() {
+            let mut combined = missing_pinned_apps.to_vec();
+            for app in blocked_pinned_apps {
+                if !combined
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(app))
+                {
+                    combined.push(app.clone());
+                }
+            }
+            return format!(
+                "Waiting for pinned apps to open or unblock: {}",
+                combined.join(", ")
+            );
+        }
+        if !missing_pinned_apps.is_empty() {
+            let noun = if missing_pinned_apps.len() == 1 {
+                "app"
+            } else {
+                "apps"
+            };
+            return format!(
+                "Waiting for pinned {noun} to open: {}",
+                missing_pinned_apps.join(", ")
+            );
+        }
     }
     if minimized_count > 0 && missing_count == 0 {
         "Selected app minimized — waiting to restore".to_string()
@@ -895,6 +967,7 @@ pub fn capture_tracked_windows(
             .filter(|s| !s.persistent && s.target.window_id != 0)
             .map(|s| s.target.window_id)
             .collect();
+        reserved_ids.extend(excluded_peer_ids.iter().copied());
 
         let binding_candidates: Vec<PersistentBindingCandidate<'_>> = candidates
             .iter()
@@ -941,6 +1014,7 @@ pub fn capture_tracked_windows(
     let mut minimized_count = 0usize;
     let mut missing_count = 0usize;
     let mut missing_pinned_apps: Vec<String> = Vec::new();
+    let mut blocked_pinned_apps: Vec<String> = Vec::new();
 
     for m in matches {
         match m {
@@ -948,12 +1022,21 @@ pub fn capture_tracked_windows(
                 missing_count += 1;
                 if slots[target_index].persistent {
                     let app_name = slots[target_index].target.app_name.trim();
-                    if !app_name.is_empty()
-                        && !missing_pinned_apps
+                    if !app_name.is_empty() {
+                        let app_running = candidates
+                            .iter()
+                            .any(|c| c.app_name.trim().eq_ignore_ascii_case(app_name));
+                        let target_list = if app_running {
+                            &mut blocked_pinned_apps
+                        } else {
+                            &mut missing_pinned_apps
+                        };
+                        if !target_list
                             .iter()
                             .any(|existing| existing.eq_ignore_ascii_case(app_name))
-                    {
-                        missing_pinned_apps.push(app_name.to_string());
+                        {
+                            target_list.push(app_name.to_string());
+                        }
                     }
                 }
             }
@@ -987,6 +1070,7 @@ pub fn capture_tracked_windows(
                 minimized_count,
                 missing_count,
                 &missing_pinned_apps,
+                &blocked_pinned_apps,
             ),
         });
     }
@@ -1015,6 +1099,7 @@ pub fn capture_tracked_windows(
                     minimized_count,
                     missing_count,
                     &missing_pinned_apps,
+                    &blocked_pinned_apps,
                 ),
             });
         }
@@ -1814,7 +1899,7 @@ mod tests {
                 title: "DeskLapse".to_string(),
             },
         ];
-        let unpinned_plan = plan_window_capture(&req, &[], &live).expect("unpinned plan");
+        let unpinned_plan = plan_window_capture(&req, &[], &[], &live).expect("unpinned plan");
         assert!(unpinned_plan.excluded_peer_ids.contains(&102));
         assert!(unpinned_plan.excluded_peer_ids.contains(&202));
 
@@ -1823,7 +1908,7 @@ mod tests {
         let pinned = vec![PersistentAppSource {
             app_name: "google chrome".to_string(),
         }];
-        let pinned_plan = plan_window_capture(&req, &pinned, &live).expect("pinned plan");
+        let pinned_plan = plan_window_capture(&req, &pinned, &[], &live).expect("pinned plan");
         assert_eq!(pinned_plan.targets.len(), 2);
         assert_eq!(pinned_plan.targets[0].window_id, 201);
         assert_eq!(pinned_plan.targets[1].window_id, 101);
@@ -1838,13 +1923,13 @@ mod tests {
             app_name: "Aseprite".to_string(),
             title: "art.ase".to_string(),
         }];
-        assert!(plan_window_capture(&missing_req, &[], &[]).is_err());
-        assert!(plan_window_capture(&[], &[], &[]).is_err());
+        assert!(plan_window_capture(&missing_req, &[], &[], &[]).is_err());
+        assert!(plan_window_capture(&[], &[], &[], &[]).is_err());
 
         let pinned = vec![PersistentAppSource {
             app_name: "Aseprite".to_string(),
         }];
-        let plan = plan_window_capture(&[], &pinned, &[]).expect("starts with unopened pin");
+        let plan = plan_window_capture(&[], &pinned, &[], &[]).expect("starts with unopened pin");
         assert!(!plan.any_open);
         assert_eq!(plan.targets.len(), 1);
         assert_eq!(plan.targets[0].window_id, 0);
@@ -1852,22 +1937,299 @@ mod tests {
     }
 
     #[test]
-    fn waiting_reason_lists_missing_pinned_apps() {
+    fn waiting_reason_lists_missing_and_blocked_pinned_apps() {
         assert_eq!(
-            waiting_reason_for_counts(0, 1, &["Aseprite".to_string()]),
+            waiting_reason_for_counts(0, 1, &["Aseprite".to_string()], &[]),
             "Waiting for pinned app to open: Aseprite"
         );
         assert_eq!(
-            waiting_reason_for_counts(0, 2, &["Aseprite".to_string(), "Blender".to_string()]),
+            waiting_reason_for_counts(0, 2, &["Aseprite".to_string(), "Blender".to_string()], &[]),
             "Waiting for pinned apps to open: Aseprite, Blender"
         );
         assert_eq!(
-            waiting_reason_for_counts(1, 1, &["Aseprite".to_string()]),
+            waiting_reason_for_counts(0, 1, &[], &["Google Chrome".to_string()]),
+            "Waiting for an unblocked window of pinned app: Google Chrome"
+        );
+        assert_eq!(
+            waiting_reason_for_counts(
+                0,
+                2,
+                &[],
+                &["Google Chrome".to_string(), "Code".to_string()]
+            ),
+            "Waiting for an unblocked window of pinned apps: Google Chrome, Code"
+        );
+        assert_eq!(
+            waiting_reason_for_counts(
+                0,
+                2,
+                &["Aseprite".to_string()],
+                &["Google Chrome".to_string()]
+            ),
+            "Waiting for pinned apps to open or unblock: Aseprite, Google Chrome"
+        );
+        assert_eq!(
+            waiting_reason_for_counts(1, 1, &["Aseprite".to_string()], &[]),
             "Selected apps minimized or closed — waiting to resume"
         );
         assert_eq!(
-            waiting_reason_for_counts(0, 1, &[]),
+            waiting_reason_for_counts(0, 1, &[], &[]),
             "Selected app closed — waiting to reopen"
+        );
+    }
+
+    #[test]
+    fn resolve_blocked_window_ids_matches_handle_then_app_title() {
+        let live = vec![
+            WindowInfo {
+                id: 101,
+                pid: 500,
+                app_name: "Google Chrome".to_string(),
+                title: "Work".to_string(),
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 800,
+                is_minimized: false,
+                is_focused: true,
+            },
+            WindowInfo {
+                id: 102,
+                pid: 500,
+                app_name: "Google Chrome".to_string(),
+                title: "Personal".to_string(),
+                x: 100,
+                y: 100,
+                width: 1200,
+                height: 800,
+                is_minimized: false,
+                is_focused: false,
+            },
+        ];
+
+        let blocked = vec![
+            // Matches live handle 101 even if title changed since blocking.
+            SelectedWindowTarget {
+                window_id: 101,
+                app_name: "Google Chrome".to_string(),
+                title: "Old Work Title".to_string(),
+            },
+            // Handle 999 gone, falls back to exact case-insensitive app + title.
+            SelectedWindowTarget {
+                window_id: 999,
+                app_name: "google chrome".to_string(),
+                title: "personal".to_string(),
+            },
+        ];
+
+        assert_eq!(
+            resolve_blocked_window_ids(&blocked, &live),
+            HashSet::from([101, 102])
+        );
+    }
+
+    #[test]
+    fn plan_window_capture_skips_blocked_pinned_window_and_excludes_it() {
+        let live = vec![
+            WindowInfo {
+                id: 101,
+                pid: 500,
+                app_name: "Google Chrome".to_string(),
+                title: "Personal".to_string(),
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 800,
+                is_minimized: false,
+                is_focused: true,
+            },
+            WindowInfo {
+                id: 102,
+                pid: 500,
+                app_name: "Google Chrome".to_string(),
+                title: "Work".to_string(),
+                x: 100,
+                y: 100,
+                width: 1200,
+                height: 800,
+                is_minimized: false,
+                is_focused: false,
+            },
+        ];
+        let pinned = vec![PersistentAppSource {
+            app_name: "Google Chrome".to_string(),
+        }];
+        let blocked = vec![SelectedWindowTarget {
+            window_id: 101,
+            app_name: "Google Chrome".to_string(),
+            title: "Personal".to_string(),
+        }];
+
+        let plan = plan_window_capture(&[], &pinned, &blocked, &live).expect("plan succeeds");
+        assert!(plan.any_open);
+        assert_eq!(plan.targets.len(), 1);
+        assert_eq!(plan.targets[0].window_id, 102);
+        assert_eq!(plan.targets[0].title, "Work");
+        assert!(plan.excluded_peer_ids.contains(&101));
+        assert!(!plan.excluded_peer_ids.contains(&102));
+
+        // Verify per-tick persistent binding also skips excluded/blocked focused window 101.
+        let binding_candidates: Vec<PersistentBindingCandidate<'_>> = live
+            .iter()
+            .map(|w| PersistentBindingCandidate {
+                id: w.id,
+                app_name: &w.app_name,
+                is_minimized: w.is_minimized,
+                is_focused: w.is_focused,
+            })
+            .collect();
+        let mut reserved = HashSet::new();
+        reserved.extend(plan.excluded_peer_ids.iter().copied());
+        assert_eq!(
+            resolve_persistent_app_binding(
+                &binding_candidates,
+                "Google Chrome",
+                0,
+                &[101],
+                &reserved,
+            ),
+            Some(102)
+        );
+    }
+
+    #[test]
+    fn plan_window_capture_waits_when_all_pinned_windows_blocked() {
+        let live = vec![WindowInfo {
+            id: 101,
+            pid: 500,
+            app_name: "Google Chrome".to_string(),
+            title: "Personal".to_string(),
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+            is_minimized: false,
+            is_focused: true,
+        }];
+        let pinned = vec![PersistentAppSource {
+            app_name: "Google Chrome".to_string(),
+        }];
+        let blocked = vec![SelectedWindowTarget {
+            window_id: 101,
+            app_name: "Google Chrome".to_string(),
+            title: "Personal".to_string(),
+        }];
+
+        let plan =
+            plan_window_capture(&[], &pinned, &blocked, &live).expect("starts in waiting state");
+        assert!(!plan.any_open);
+        assert_eq!(plan.targets.len(), 1);
+        assert_eq!(plan.targets[0].window_id, 0);
+        assert_eq!(plan.targets[0].app_name, "Google Chrome");
+        assert!(plan.excluded_peer_ids.contains(&101));
+    }
+
+    #[test]
+    fn plan_window_capture_drops_blocked_one_off_selection() {
+        let live = vec![
+            WindowInfo {
+                id: 101,
+                pid: 500,
+                app_name: "Google Chrome".to_string(),
+                title: "Personal".to_string(),
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 800,
+                is_minimized: false,
+                is_focused: true,
+            },
+            WindowInfo {
+                id: 201,
+                pid: 600,
+                app_name: "Code".to_string(),
+                title: "DeskLapse".to_string(),
+                x: 50,
+                y: 50,
+                width: 1200,
+                height: 800,
+                is_minimized: false,
+                is_focused: false,
+            },
+        ];
+        let req = vec![
+            SelectedWindowTarget {
+                window_id: 101,
+                app_name: "Google Chrome".to_string(),
+                title: "Personal".to_string(),
+            },
+            SelectedWindowTarget {
+                window_id: 201,
+                app_name: "Code".to_string(),
+                title: "DeskLapse".to_string(),
+            },
+        ];
+        let blocked = vec![SelectedWindowTarget {
+            window_id: 101,
+            app_name: "Google Chrome".to_string(),
+            title: "Personal".to_string(),
+        }];
+
+        let plan = plan_window_capture(&req, &[], &blocked, &live).expect("plan succeeds");
+        assert_eq!(plan.targets.len(), 1);
+        assert_eq!(plan.targets[0].window_id, 201);
+        assert!(plan.excluded_peer_ids.contains(&101));
+
+        // Blocking the sole one-off target yields an error.
+        assert!(plan_window_capture(&[req[0].clone()], &[], &blocked, &live).is_err());
+    }
+
+    #[test]
+    fn active_focus_blocked_foreground_waits_in_strict_and_falls_back_in_frontmost() {
+        let candidates = vec![
+            ActiveWindowCandidate {
+                id: 101,
+                pid: 500,
+                is_minimized: false,
+                is_focused: true,
+                width: 1200,
+                height: 800,
+                matched_target_index: None,
+            },
+            ActiveWindowCandidate {
+                id: 102,
+                pid: 500,
+                is_minimized: false,
+                is_focused: false,
+                width: 1200,
+                height: 800,
+                matched_target_index: Some(0),
+            },
+        ];
+        let excluded_peer_ids = HashSet::from([101]);
+        let probe = ActiveWindowProbe {
+            foreground_window_ids: vec![101],
+            foreground_pid: Some(500),
+            pointer_action_window_ids: vec![101],
+        };
+
+        assert_eq!(
+            resolve_active_window_live_index(
+                &candidates,
+                &excluded_peer_ids,
+                &probe,
+                WindowSelectionMode::ActiveOnlyStrict
+            ),
+            None
+        );
+        assert_eq!(
+            resolve_active_window_live_index(
+                &candidates,
+                &excluded_peer_ids,
+                &probe,
+                WindowSelectionMode::ActiveOrFrontmost
+            ),
+            Some(1)
         );
     }
 }

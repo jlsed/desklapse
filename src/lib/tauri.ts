@@ -120,6 +120,7 @@ export interface PreviewFrameRequest {
   multiMonitorMode: MultiMonitorMode;
   region: CaptureRegion | null;
   selectedWindows: SelectedWindowTarget[];
+  blockedWindows?: SelectedWindowTarget[];
   maxWidth?: number;
   maxHeight?: number;
   quality?: number;
@@ -184,6 +185,7 @@ export interface CaptureSettings {
   targetMode: CaptureTargetMode;
   region: CaptureRegion | null;
   selectedWindows: SelectedWindowTarget[];
+  blockedWindows: SelectedWindowTarget[];
   minimizeToTray: boolean;
   hotkeyTogglePause: string | null;
   hotkeyStop: string | null;
@@ -282,6 +284,7 @@ export interface StartCaptureRequest {
   targetMode: CaptureTargetMode;
   region: CaptureRegion | null;
   selectedWindows: SelectedWindowTarget[];
+  blockedWindows?: SelectedWindowTarget[];
   persistentSources?: PersistentSources | null;
 }
 
@@ -501,6 +504,7 @@ export const DEFAULT_CAPTURE_SETTINGS: CaptureSettings = {
   targetMode: "monitors",
   region: null,
   selectedWindows: [],
+  blockedWindows: [],
   minimizeToTray: true,
   hotkeyTogglePause: DEFAULT_HOTKEY_TOGGLE_PAUSE,
   hotkeyStop: DEFAULT_HOTKEY_STOP,

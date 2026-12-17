@@ -18,6 +18,7 @@ import {
   buildEffectiveWindowTargets,
   isAppPinned,
   isMonitorPinned,
+  isWindowBlocked,
   pinnedAppsNotRunning,
   pinnedMonitorsDisconnected,
 } from "../lib/persistentSources";
@@ -39,6 +40,7 @@ interface MonitorSelectorProps {
   selectedMonitors: string[];
   windows: WindowInfo[];
   selectedWindows: SelectedWindowTarget[];
+  blockedWindows?: SelectedWindowTarget[];
   pinnedSources: PersistentSources;
   windowCaptureSupported: boolean;
   windowCaptureNotice: string | null;
@@ -86,6 +88,7 @@ export function MonitorSelector({
   selectedMonitors,
   windows,
   selectedWindows,
+  blockedWindows = [],
   pinnedSources,
   windowCaptureSupported,
   windowCaptureNotice,
@@ -124,8 +127,23 @@ export function MonitorSelector({
 
   const effectiveSelectedWindows = useMemo(
     () =>
-      buildEffectiveWindowTargets(selectedWindows, pinnedSources.apps, windows),
-    [selectedWindows, pinnedSources.apps, windows],
+      buildEffectiveWindowTargets(
+        selectedWindows,
+        pinnedSources.apps,
+        windows,
+        blockedWindows,
+      ),
+    [selectedWindows, pinnedSources.apps, windows, blockedWindows],
+  );
+
+  const activeBlockedCount = useMemo(
+    () =>
+      windows.filter(
+        (win) =>
+          isAppPinned(pinnedSources, win.appName) &&
+          isWindowBlocked(win, blockedWindows),
+      ).length,
+    [windows, pinnedSources, blockedWindows],
   );
 
   const offlinePinnedApps = useMemo(
@@ -296,7 +314,7 @@ export function MonitorSelector({
                   ? windowsRefreshing
                     ? "Scanning open windows..."
                     : "No open application windows detected."
-                  : `${effectiveSelectedWindows.length} of ${totalWindowsCount} window${totalWindowsCount === 1 ? "" : "s"} selected`
+                  : `${effectiveSelectedWindows.length} of ${totalWindowsCount} window${totalWindowsCount === 1 ? "" : "s"} selected${activeBlockedCount > 0 ? ` · ${activeBlockedCount} blocked` : ""}`
               : totalMonitorsCount === 0
                 ? "Detecting connected displays..."
                 : `${effectiveSelectedMonitors.length} of ${totalMonitorsCount} display${totalMonitorsCount === 1 ? "" : "s"} selected`}
@@ -523,8 +541,10 @@ export function MonitorSelector({
 
                 {filteredWindows.map((win) => {
                   const pinned = isAppPinned(pinnedSources, win.appName);
-                  const selected =
-                    pinned || isWindowSelected(win, selectedWindows);
+                  const blocked = pinned && isWindowBlocked(win, blockedWindows);
+                  const selected = pinned
+                    ? !blocked
+                    : isWindowSelected(win, selectedWindows);
                   return (
                     <div
                       key={win.id}
@@ -536,12 +556,14 @@ export function MonitorSelector({
                     >
                       <button
                         type="button"
-                        disabled={disabled || pinned}
+                        disabled={disabled}
                         aria-pressed={selected}
                         title={
-                          pinned
-                            ? `Covered by pinned app ${win.appName}. Unpin to pick individual windows.`
-                            : `${win.appName} — ${win.title}`
+                          blocked
+                            ? `Unblock this window (pinned ${win.appName} may capture it)`
+                            : pinned
+                              ? `Block this ${win.appName} window from capture`
+                              : `${win.appName} — ${win.title}`
                         }
                         onClick={() => onToggleWindow(win)}
                         className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left disabled:cursor-not-allowed disabled:opacity-80"
@@ -561,6 +583,11 @@ export function MonitorSelector({
                               {pinned && (
                                 <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[9px] font-bold tracking-wide text-accent-ink uppercase">
                                   Pinned
+                                </span>
+                              )}
+                              {blocked && (
+                                <span className="shrink-0 rounded border border-border-strong bg-canvas px-1 py-0.5 text-[9px] font-semibold tracking-wide text-ink-muted uppercase">
+                                  Blocked
                                 </span>
                               )}
                               {win.isMinimized && (
@@ -780,8 +807,9 @@ export function MonitorSelector({
 
       {hasActivePinsInMode && (
         <p className="mt-2 text-[10px] leading-snug text-ink-subtle">
-          Pinned sources are saved with this session and picked up automatically
-          when they open or connect.
+          {targetMode === "windows"
+            ? "Pinned sources are saved with this session and picked up automatically when they open or connect. Click a pinned app's window to block it — blocks apply to this setup only and are not saved with the session."
+            : "Pinned sources are saved with this session and picked up automatically when they open or connect."}
         </p>
       )}
 

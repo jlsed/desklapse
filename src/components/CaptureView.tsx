@@ -25,6 +25,7 @@ import {
   buildEffectiveWindowTargets,
   getSessionPinLabels,
   isMonitorPinned,
+  pruneBlockedWindows,
   sessionHasPins,
 } from "../lib/persistentSources";
 import {
@@ -224,14 +225,21 @@ export function CaptureView({
     }
   }, [sessionMode, isIdle, selectedResumeSession, onRestoreSessionPins]);
 
+  const activeBlockedWindows = useMemo(
+    () =>
+      pruneBlockedWindows(settings.blockedWindows ?? [], pinnedSources),
+    [settings.blockedWindows, pinnedSources],
+  );
+
   const effectiveSelectedWindows = useMemo(
     () =>
       buildEffectiveWindowTargets(
         settings.selectedWindows,
         pinnedSources.apps,
         windows,
+        activeBlockedWindows,
       ),
-    [settings.selectedWindows, pinnedSources.apps, windows],
+    [settings.selectedWindows, pinnedSources.apps, windows, activeBlockedWindows],
   );
 
   const effectiveSelectedMonitors = useMemo(
@@ -710,6 +718,7 @@ export function CaptureView({
           windowCaptureNotice={windowCaptureNotice}
           selectedMonitors={effectiveSelectedMonitors}
           selectedWindows={effectiveSelectedWindows}
+          blockedWindows={activeBlockedWindows}
           multiMonitorMode={effectiveMultiMonitorMode}
           targetMode={settings.targetMode}
           region={settings.region}
@@ -1129,6 +1138,7 @@ export function CaptureView({
                   selectedMonitors={settings.selectedMonitors}
                   windows={windows}
                   selectedWindows={settings.selectedWindows}
+                  blockedWindows={activeBlockedWindows}
                   pinnedSources={pinnedSources}
                   windowCaptureSupported={windowCaptureSupported}
                   windowCaptureNotice={windowCaptureNotice}

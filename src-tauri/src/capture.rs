@@ -176,6 +176,8 @@ pub struct StartCaptureRequest {
     #[serde(default)]
     pub selected_windows: Vec<SelectedWindowTarget>,
     #[serde(default)]
+    pub blocked_windows: Vec<SelectedWindowTarget>,
+    #[serde(default)]
     pub persistent_sources: Option<PersistentSources>,
 }
 
@@ -598,8 +600,12 @@ impl CaptureManager {
                         }));
                     }
 
-                    let plan =
-                        plan_window_capture(&requested_windows, &pins.apps, &live_resp.windows)?;
+                    let plan = plan_window_capture(
+                        &requested_windows,
+                        &pins.apps,
+                        &request.blocked_windows,
+                        &live_resp.windows,
+                    )?;
 
                     if let Some(mut session) = resumed_session.take() {
                         session.metadata.persistent_sources = pins.clone();

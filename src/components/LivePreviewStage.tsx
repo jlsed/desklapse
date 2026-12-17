@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-react";
+import { isWindowBlocked } from "../lib/persistentSources";
 import {
   capturePreviewFrame,
   type CaptureRegion,
@@ -32,6 +33,7 @@ interface LivePreviewStageProps {
   windowCaptureNotice: string | null;
   selectedMonitors: string[];
   selectedWindows: SelectedWindowTarget[];
+  blockedWindows?: SelectedWindowTarget[];
   multiMonitorMode: MultiMonitorMode;
   targetMode: CaptureTargetMode;
   region: CaptureRegion | null;
@@ -67,6 +69,7 @@ export function LivePreviewStage({
   windowCaptureNotice,
   selectedMonitors,
   selectedWindows,
+  blockedWindows = [],
   multiMonitorMode,
   targetMode,
   region,
@@ -157,16 +160,21 @@ export function LivePreviewStage({
     return selectedWindows
       .map(
         (target) =>
-          windows.find((w) => w.id === target.windowId) ??
+          windows.find(
+            (w) =>
+              w.id === target.windowId && !isWindowBlocked(w, blockedWindows),
+          ) ??
           windows.find(
             (w) =>
               target.appName &&
+              !isWindowBlocked(w, blockedWindows) &&
               w.appName.toLowerCase() === target.appName.toLowerCase() &&
-              w.title.toLowerCase() === target.title.toLowerCase(),
+              (target.title === "" ||
+                w.title.toLowerCase() === target.title.toLowerCase()),
           ),
       )
       .filter((w): w is WindowInfo => Boolean(w));
-  }, [windows, selectedWindows]);
+  }, [windows, selectedWindows, blockedWindows]);
 
   const visibleSelectedWindows = useMemo(
     () =>
@@ -293,6 +301,9 @@ export function LivePreviewStage({
   const selectedWindowsKey = selectedWindows
     .map((w) => `${w.windowId}:${w.appName}:${w.title}`)
     .join("|");
+  const blockedWindowsKey = blockedWindows
+    .map((w) => `${w.windowId}:${w.appName}:${w.title}`)
+    .join("|");
   const regionKey = region
     ? `${region.monitorDeviceName}:${region.x},${region.y},${region.width}x${region.height}`
     : "";
@@ -393,6 +404,7 @@ export function LivePreviewStage({
           multiMonitorMode,
           region,
           selectedWindows,
+          blockedWindows,
           maxWidth: PREVIEW_MAX_WIDTH,
           maxHeight: PREVIEW_MAX_HEIGHT,
           quality: PREVIEW_QUALITY,
@@ -433,6 +445,7 @@ export function LivePreviewStage({
     targetMode,
     selectedMonitorsKey,
     selectedWindowsKey,
+    blockedWindowsKey,
     windowCaptureSupported,
     multiMonitorMode,
     regionKey,

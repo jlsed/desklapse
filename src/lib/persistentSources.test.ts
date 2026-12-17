@@ -4,9 +4,12 @@ import {
   buildEffectiveWindowTargets,
   isAppPinned,
   isMonitorPinned,
+  isWindowBlocked,
   pinnedAppsNotRunning,
   pinnedMonitorsDisconnected,
+  pruneBlockedWindows,
   sessionHasPins,
+  toggleBlockedWindow,
   togglePinnedApp,
   togglePinnedMonitor,
 } from "./persistentSources";
@@ -256,5 +259,69 @@ describe("persistentSources helpers", () => {
     expect(
       sessionHasPins({ ...baseSession, targetMode: "region" }),
     ).toBe(true);
+  });
+
+  it("toggles and detects blocked windows, prunes on unpin, and skips blocked windows in effective targets", () => {
+    const asepriteMin = SAMPLE_WINDOWS[0];
+    const asepriteHero = SAMPLE_WINDOWS[1];
+
+    // Toggle block on focused hero window.
+    const blocked1 = toggleBlockedWindow([], asepriteHero);
+    expect(isWindowBlocked(asepriteHero, blocked1)).toBe(true);
+    expect(isWindowBlocked(asepriteMin, blocked1)).toBe(false);
+
+    // Effective targets skips blocked hero window and picks remaining non-blocked Aseprite window.
+    const targetsWithHeroBlocked = buildEffectiveWindowTargets(
+      [],
+      [{ appName: "Aseprite" }],
+      SAMPLE_WINDOWS,
+      blocked1,
+    );
+    expect(targetsWithHeroBlocked).toEqual([
+      { windowId: 10, appName: "Aseprite", title: "min.ase" },
+    ]);
+
+    // When all live windows of a pinned app are blocked, effective targets falls back to a placeholder.
+    const blockedBoth = toggleBlockedWindow(blocked1, asepriteMin);
+    const targetsAllBlocked = buildEffectiveWindowTargets(
+      [],
+      [{ appName: "Aseprite" }],
+      SAMPLE_WINDOWS,
+      blockedBoth,
+    );
+    expect(targetsAllBlocked).toEqual([
+      { windowId: 0, appName: "Aseprite", title: "" },
+    ]);
+
+    // Toggle block off removes the entry.
+    const unblockedHero = toggleBlockedWindow(blockedBoth, asepriteHero);
+    expect(isWindowBlocked(asepriteHero, unblockedHero)).toBe(false);
+    expect(isWindowBlocked(asepriteMin, unblockedHero)).toBe(true);
+
+    // pruneBlockedWindows keeps only blocks belonging to pinned apps.
+    const mixedBlocks = [
+      { windowId: 10, appName: "Aseprite", title: "min.ase" },
+      { windowId: 30, appName: "Code", title: "App.tsx" },
+    ];
+    expect(
+      pruneBlockedWindows(mixedBlocks, {
+        monitors: [],
+        apps: [{ appName: "aseprite" }],
+      }),
+    ).toEqual([{ windowId: 10, appName: "Aseprite", title: "min.ase" }]);
+
+    // Unpinning an app prunes that app's blocked entries while keeping other pinned apps' blocks.
+    const afterUnpin = togglePinnedApp(
+      {
+        monitors: [],
+        apps: [{ appName: "Aseprite" }, { appName: "Code" }],
+      },
+      [],
+      "aseprite",
+      mixedBlocks,
+    );
+    expect(afterUnpin.blockedWindows).toEqual([
+      { windowId: 30, appName: "Code", title: "App.tsx" },
+    ]);
   });
 });

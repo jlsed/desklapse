@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- **v0.7.0 Released (Hybrid Step-Flow Workbench & Active Render Deck Export Redesign)**: Rebuilt `ExportPreviewStage.tsx` and `ExportView.tsx` into the E2/E4 hybrid Monochrome Atelier Export workspace — featuring the `Export Pipeline` command bar + 4 numbered Bento step cards (`1 Source & Tracks`, `2 Timing, Scale & Overlay`, `3 Encoding`, `4 Output & Summary`) + monochrome visual trim scrubber when idle, and a 2×2 **Active Render Deck** (`Encoding` preview, `Active Render` KPI card, `Batch Track Queue`, and live `FFmpeg Console` / `Profile` tabs) during encoding. Recorded `docs/adr/0014-bento-export-pipeline-and-render-deck.md`, updated `NavRail.tsx` and `src/App.test.tsx` (49 Vitest tests across 4 files), synchronized version `0.6.0` → `0.7.0` across all 5 manifests, passed all 5 verification gates, and built the `0.7.0` release executable & MSI/NSIS installers (`npm run tauri build`).
+- **v0.8.0 Released (Per-Window Blocklist for Pinned Apps)**: Added Apps-mode per-window blocklisting for pinned applications (`CaptureSettings.blocked_windows` in `settings.json`, never persisted to `session.json`). Pinned-app window rows in `MonitorSelector.tsx` remain clickable while idle to toggle `Blocked` (`Eye` ↔ `EyeOff` + monochrome `Blocked` badge), while `windows.rs` / `capture.rs` / `preview.rs` reserve blocked handles out of pinned binding, feed them into `excluded_peer_ids` for Active-Focus privacy enforcement, and filter them out of live preview. Recorded `docs/adr/0015-pinned-app-window-blocklist.md`, expanded Rust (`93/93`) and Vitest (`51/51`) tests, synchronized version `0.7.0` → `0.8.0` across all 5 manifests, passed all build/lint/test gates, and built the `0.8.0` release executable & MSI/NSIS installers (`npm run tauri build`).
 
 ## Milestones
 
@@ -65,6 +65,14 @@
 - [x] Studio `ExportView` + `ExportPreviewStage` (flipbook play/pause, scrubber, trim handles, 4 OBS docks, FFmpeg console), `TopBar` live export pill, `CaptureView` Export Session handoff, `Play Video`, and `Reveal in Folder`
 - [x] Verify `npm run build`, `npm run test`, `cargo test` (including real bundled FFmpeg 8.1 compilation test), `cargo clippy --all-targets -- -D warnings`, and `npm run tauri dev -- --no-watch` pass
 
+## v0.8.0 Per-Window Blocklist for Pinned Apps Checklist
+
+- [x] Add `CaptureSettings.blocked_windows` (`#[serde(default)]`) and shared `sanitize_window_targets` in `src-tauri/src/settings.rs` (`settings.json`-scoped only, never written to `session.json`)
+- [x] Add `resolve_blocked_window_ids`, update `plan_window_capture`, `capture_tracked_windows`, and `waiting_reason_for_counts` in `src-tauri/src/windows.rs`, and wire `blocked_windows` into `StartCaptureRequest` (`capture.rs`) and `PreviewFrameRequest` (`preview.rs`)
+- [x] Add `isWindowBlocked`, `toggleBlockedWindow`, `pruneBlockedWindows`, and unpin block pruning in `src/lib/persistentSources.ts`; wire reconciliation & capture/preview payloads across `App.tsx`, `CaptureView.tsx`, and `LivePreviewStage.tsx`
+- [x] Enable pinned-app window rows in `src/components/MonitorSelector.tsx` with `Eye` / `EyeOff` toggle, `Blocked` badge, `· N blocked` summary, and updated pin footnote while keeping `Clear` selections-only
+- [x] Document ADR `docs/adr/0015-pinned-app-window-blocklist.md`, bump SemVer `0.7.0` → `0.8.0` across all 5 manifests (`NavRail.tsx` `v0.8`), expand Rust (`93/93`) and Vitest (`51/51`) tests, pass all verification gates, and compile the `0.8.0` release build (`npm run tauri build`)
+
 ## v0.7.0 Hybrid Step-Flow Workbench & Active Render Deck Export Checklist
 
 - [x] Rebuild `src/components/ExportPreviewStage.tsx` with monochrome trim track scrubber, inline `In`/`Out`/scale controls, and `encodingMode` header & locked trim progress bar
@@ -87,6 +95,15 @@
 - [x] Wire `StartCaptureRequest.persistent_sources`, start-and-wait display handling, and live pinned app/display Activity Log events in `src-tauri/src/capture.rs` (and `preview.rs`)
 - [x] Implement frontend `persistentSources.ts` helpers, session-scoped draft pins in `App.tsx`, automatic resume pin restoration & summaries in `CaptureView.tsx`, and per-row pin buttons + `Not running` / `Disconnected` / `Pinned` UI in `MonitorSelector.tsx`
 - [x] Document ADR `docs/adr/0012-persistent-session-sources.md`, bump SemVer `0.4.0` → `0.5.0` across all 5 manifests, and verify all 5 gates (`npm run build`, `npm run test`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run tauri dev -- --no-watch`)
+
+## Validation Evidence (v0.8.0 Per-Window Blocklist for Pinned Apps — 2026-12-17)
+
+- **Version sync (`0.8.0`)**: Verified synchronized across `package.json`, `package-lock.json` (root + `packages[""]`), `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (`desklapse 0.8.0`), and `src-tauri/tauri.conf.json`.
+- `npm run build` (`tsc --noEmit && vite build`): exited 0 (`✓ 2150 modules transformed`, `dist/` built in `2.54s`).
+- `npm run test` (`vitest run`): exited 0 (`4 passed (4)` test files, `51 passed (51)` tests across `src/lib/sessionSize.test.ts` (6), `src/lib/format.test.ts` (4), `src/lib/persistentSources.test.ts` (7), and `src/App.test.tsx` (34)).
+- `cargo clippy --manifest-path src-tauri\Cargo.toml --all-targets -- -D warnings`: exited 0 (`Finished dev profile`, `0` warnings/errors).
+- `cargo test --manifest-path src-tauri\Cargo.toml`: exited 0 (`93 passed; 0 failed` in `desklapse_lib` unit tests, including 6 new tests in `settings::tests` and `windows::tests`).
+- `npm run tauri build`: exited 0 (`2.87s` frontend build, `5m 13s` release Rust compile), producing `src-tauri/target/release/desklapse.exe` (`8,140,800` bytes), `src-tauri/target/release/bundle/msi/DeskLapse_0.8.0_x64_en-US.msi` (`88,850,432` bytes / `84.73 MiB`), and `src-tauri/target/release/bundle/nsis/DeskLapse_0.8.0_x64-setup.exe` (`60,525,943` bytes / `57.72 MiB`).
 
 ## Validation Evidence (v0.7.0 Hybrid E2/E4 Export Redesign — 2026-12-13)
 

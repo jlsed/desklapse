@@ -1,6 +1,6 @@
 [package]
 name = "desklapse"
-version = "0.7.0"
+version = "0.8.0"
 description = "Lightweight multi-platform desktop timelapse recorder"
 authors = ["DeskLapse Contributors"]
 edition = "2024"

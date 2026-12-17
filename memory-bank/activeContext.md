@@ -2,7 +2,21 @@
 
 ## Current Phase
 
-- **v0.7.0 Released — Hybrid Step-Flow Workbench & Active Render Deck Export UI** (on top of M0, M1, M2 Timelapse Export, Multi-App Active-Focus Capture, Dynamic Session Resume, Export Timestamp Overlay, Persistent Session Sources, Monochrome Atelier & Canvas-First Capture UI, DeskLapse branding, and minimize-to-tray guard). Ready to build `0.7.0` release installers or begin **M3 (GIF Converter)**.
+- **v0.8.0 Released — Per-Window Blocklist for Pinned Apps** (on top of M0, M1, M2 Timelapse Export, Multi-App Active-Focus Capture, Dynamic Session Resume, Export Timestamp Overlay, Persistent Session Sources, Monochrome Atelier & Canvas-First Capture UI, Hybrid E2/E4 Export Redesign, DeskLapse branding, and minimize-to-tray guard). Ready to begin **M3 (GIF Converter)** or further source/capture enhancements.
+
+## Recently Completed (v0.8.0 — Per-Window Blocklist for Pinned Apps)
+
+- **Settings-Scoped Blocklist & Rust Planner/Binding Guard (`src-tauri/src/settings.rs`, `windows.rs`, `capture.rs`, `preview.rs`)**:
+  - Added `#[serde(default)] pub blocked_windows: Vec<SelectedWindowTarget>` to `CaptureSettings` (extracted `sanitize_window_targets` shared by `selected_windows` and `blocked_windows`), kept strictly in `settings.json` (never written to `session.json`).
+  - Added `resolve_blocked_window_ids` (handle-first, exact case-insensitive `app_name` + `title` fallback) and updated `plan_window_capture` to drop blocked one-off selections, seed `binding_reserved` with `blocked_ids` during pinned-app binding (leaving a pinned slot unbound `window_id: 0` if every live window is blocked), and place all `blocked_ids` into `excluded_peer_ids` (amending ADR 0012 §3).
+  - Updated `capture_tracked_windows` to seed per-tick `reserved_ids` from `excluded_peer_ids` and emit `"Waiting for an unblocked window of pinned app(s): ..."` (`blocked_pinned_apps`) when a pinned app is running with all live windows blocked. Because blocked IDs reside in `excluded_peer_ids`, `resolve_active_window_live_index` enforces Active-Focus privacy automatically (`ActiveOnlyStrict` waits; `ActiveOrFrontmost` falls back).
+  - Added `blocked_windows` to `StartCaptureRequest` and `PreviewFrameRequest` (`capture_preview_jpeg` excludes blocked handle IDs).
+- **Frontend Blocklist State & Sources Dock UX (`src/lib/tauri.ts`, `persistentSources.ts`, `App.tsx`, `CaptureView.tsx`, `LivePreviewStage.tsx`, `MonitorSelector.tsx`, `NavRail.tsx`)**:
+  - Added `isWindowBlocked`, `toggleBlockedWindow`, and `pruneBlockedWindows` in `src/lib/persistentSources.ts`, updated `buildEffectiveWindowTargets` to skip blocked windows, and updated `togglePinnedApp` to prune an app's blocks on unpin.
+  - Wired `reconcileSelectedWindows` for `blockedWindows` on hydration and `Refresh Apps` in `App.tsx`; clicking a pinned app's window row toggles blocking instead of being disabled; `Clear` remains selections-only; `start_capture` and `LivePreviewStage` receive `pruneBlockedWindows(...)`.
+  - Updated `MonitorSelector.tsx` so pinned-app window rows stay enabled while idle, flip `Eye` ↔ `EyeOff`, render a monochrome `Blocked` badge next to `Pinned`, and show `· N blocked` in the summary.
+- **Tests, ADR & SemVer `0.8.0`**:
+  - Added 6 Rust unit tests across `settings.rs` and `windows.rs` (`93/93` passing), 1 `persistentSources.test.ts` suite case, and 1 `App.test.tsx` integration test (`51/51` Vitest tests across 4 files), documented `docs/adr/0015-pinned-app-window-blocklist.md`, updated `NavRail.tsx` (`v0.8`), synchronized SemVer `0.7.0` → `0.8.0` across all 5 manifests (`package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`), passed `npm run build`, `npm run test`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`, and built the `0.8.0` release executable & MSI/NSIS installers (`npm run tauri build`).
 
 ## Recently Completed (v0.7.0 — Hybrid E2/E4 Monochrome Export Redesign)
 

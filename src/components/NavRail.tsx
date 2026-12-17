@@ -101,7 +101,7 @@ export function NavRail({
             ? "WAIT"
             : isHibernating
               ? "HIB"
-              : "v0.7";
+              : "v0.8";
 
   const statusTextClass = isCapturing
     ? "text-red-300 font-bold"
@@ -191,7 +191,7 @@ export function NavRail({
         )}
 
         <div
-          title={isIdle ? "DeskLapse v0.7.0" : fullStateLabel}
+          title={isIdle ? "DeskLapse v0.8.0" : fullStateLabel}
           className="flex flex-col items-center gap-1.5"
         >
           <span className={`h-2 w-2 rounded-full ${dotColors}`} />

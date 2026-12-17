@@ -23,14 +23,73 @@ export function isMonitorPinned(
   return pins.monitors.some((mon) => mon.deviceName.trim() === trimmed);
 }
 
+export function isWindowBlocked(
+  win: WindowInfo,
+  blocked: SelectedWindowTarget[],
+): boolean {
+  const winAppLower = win.appName.trim().toLowerCase();
+  const winTitleLower = win.title.trim().toLowerCase();
+  return blocked.some(
+    (b) =>
+      b.windowId === win.id ||
+      (b.windowId === 0 &&
+        b.appName.trim().toLowerCase() === winAppLower &&
+        b.title.trim().toLowerCase() === winTitleLower),
+  );
+}
+
+export function toggleBlockedWindow(
+  blocked: SelectedWindowTarget[],
+  win: WindowInfo,
+): SelectedWindowTarget[] {
+  const winAppLower = win.appName.trim().toLowerCase();
+  const winTitleLower = win.title.trim().toLowerCase();
+  const matchesEntry = (b: SelectedWindowTarget) =>
+    b.windowId === win.id ||
+    (b.windowId === 0 &&
+      b.appName.trim().toLowerCase() === winAppLower &&
+      b.title.trim().toLowerCase() === winTitleLower);
+
+  if (blocked.some(matchesEntry)) {
+    return blocked.filter((b) => !matchesEntry(b));
+  }
+
+  return [
+    ...blocked,
+    { windowId: win.id, appName: win.appName, title: win.title },
+  ];
+}
+
+export function pruneBlockedWindows(
+  blocked: SelectedWindowTarget[],
+  pins: PersistentSources,
+): SelectedWindowTarget[] {
+  if (blocked.length === 0 || pins.apps.length === 0) {
+    return [];
+  }
+  const pinnedSet = new Set(
+    pins.apps
+      .map((app) => app.appName.trim().toLowerCase())
+      .filter((name) => name.length > 0),
+  );
+  return blocked.filter((b) =>
+    pinnedSet.has(b.appName.trim().toLowerCase()),
+  );
+}
+
 export function togglePinnedApp(
   pins: PersistentSources,
   selectedWindows: SelectedWindowTarget[],
   appName: string,
-): { pins: PersistentSources; selectedWindows: SelectedWindowTarget[] } {
+  blockedWindows: SelectedWindowTarget[] = [],
+): {
+  pins: PersistentSources;
+  selectedWindows: SelectedWindowTarget[];
+  blockedWindows: SelectedWindowTarget[];
+} {
   const trimmed = appName.trim();
   if (!trimmed) {
-    return { pins, selectedWindows };
+    return { pins, selectedWindows, blockedWindows };
   }
   const lower = trimmed.toLowerCase();
 
@@ -43,6 +102,9 @@ export function togglePinnedApp(
         ),
       },
       selectedWindows,
+      blockedWindows: blockedWindows.filter(
+        (b) => b.appName.trim().toLowerCase() !== lower,
+      ),
     };
   }
 
@@ -54,6 +116,7 @@ export function togglePinnedApp(
     selectedWindows: selectedWindows.filter(
       (win) => win.appName.trim().toLowerCase() !== lower,
     ),
+    blockedWindows,
   };
 }
 
@@ -96,6 +159,7 @@ export function buildEffectiveWindowTargets(
   selectedWindows: SelectedWindowTarget[],
   pinnedApps: PersistentAppSource[],
   windows: WindowInfo[],
+  blockedWindows: SelectedWindowTarget[] = [],
 ): SelectedWindowTarget[] {
   const pinnedSet = new Set(
     pinnedApps
@@ -115,7 +179,9 @@ export function buildEffectiveWindowTargets(
     seenPinned.add(lower);
 
     const matching = windows.filter(
-      (win) => win.appName.trim().toLowerCase() === lower,
+      (win) =>
+        win.appName.trim().toLowerCase() === lower &&
+        !isWindowBlocked(win, blockedWindows),
     );
     const best =
       matching.find((win) => win.isFocused && !win.isMinimized) ??

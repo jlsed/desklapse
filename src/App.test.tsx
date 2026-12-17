@@ -137,7 +137,7 @@ const MOCK_SESSIONS: SessionSummary[] = [
 
 const MOCK_HEALTH: HealthCheckResponse = {
   status: "ok",
-  appVersion: "0.7.0",
+  appVersion: "0.8.0",
   platform: "windows",
   arch: "x86_64",
   paths: {
@@ -436,7 +436,7 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
     await waitFor(() => {
       expect(screen.getByText("IPC OK")).toBeInTheDocument();
     });
-    expect(screen.getByText("0.7.0")).toBeInTheDocument();
+    expect(screen.getByText("0.8.0")).toBeInTheDocument();
     expect(screen.getByText("windows (x86_64)")).toBeInTheDocument();
     expect(screen.getByText("bundled (ready)")).toBeInTheDocument();
     expect(
@@ -1813,9 +1813,11 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
 
     expect(screen.getByText("Pinned")).toBeInTheDocument();
     const setupPanel = screen.getByRole("tabpanel", { name: "Setup" });
-    expect(
-      within(setupPanel).getByRole("button", { name: /VS Code/i }),
-    ).toBeDisabled();
+    const pinnedRowBtn = within(setupPanel).getByRole("button", {
+      name: /VS Code/i,
+    });
+    expect(pinnedRowBtn).toBeEnabled();
+    expect(pinnedRowBtn).toHaveAttribute("aria-pressed", "true");
 
     // Close VS Code and refresh windows while idle -> Not running row appears and Start remains enabled.
     currentWindows = MOCK_WINDOWS.filter((w) => w.appName !== "VS Code");
@@ -1946,13 +1948,13 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
       expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
     });
 
-    // NavRail shows v0.7 idle indicator and accessible nav buttons.
+    // NavRail shows v0.8 idle indicator and accessible nav buttons.
     const nav = screen.getByRole("navigation", { name: "Primary Navigation" });
     expect(within(nav).getByRole("button", { name: "Capture" })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(screen.getByText("v0.7")).toBeInTheDocument();
+    expect(screen.getByText("v0.8")).toBeInTheDocument();
 
     // Command pill cadence chip switches right sheet to Timing tab.
     fireEvent.click(screen.getAllByRole("button", { name: /^2s$/ })[0]);
@@ -2068,5 +2070,68 @@ describe("DeskLapse M1.1 Dark Studio Capture UI", () => {
 
     expect(screen.getByText("Export Pipeline")).toBeInTheDocument();
     expect(screen.getByText("Export Complete (1 file)")).toBeInTheDocument();
+  });
+
+  it("blocks and unblocks specific windows of a pinned app, passes blockedWindows to start_capture, and prunes on unpin", async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText("Primary Studio Display")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Apps" }));
+    await waitFor(() => {
+      expect(screen.getByText("Personal Chrome")).toBeInTheDocument();
+    });
+
+    // Pin Google Chrome (two live windows: Work Chrome — Docs and Personal Chrome).
+    const pinButtons = screen.getAllByTitle(/Pin Google Chrome/i);
+    fireEvent.click(pinButtons[0]);
+
+    // Click Personal Chrome row to block it.
+    const personalBtn = screen.getByRole("button", {
+      name: /Personal Chrome/i,
+    });
+    fireEvent.click(personalBtn);
+
+    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    expect(screen.getByText(/1 blocked/)).toBeInTheDocument();
+    expect(personalBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Click Personal Chrome row again -> unblocks it cleanly.
+    fireEvent.click(personalBtn);
+    expect(screen.queryByText("Blocked")).not.toBeInTheDocument();
+    expect(personalBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Block again, then unpin -> blocks are pruned; re-pinning starts clean.
+    fireEvent.click(personalBtn);
+    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    const unpinButtons = screen.getAllByTitle(/Unpin Google Chrome/i);
+    fireEvent.click(unpinButtons[0]);
+    expect(screen.queryByText("Blocked")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByTitle(/Pin Google Chrome/i)[0]);
+    expect(screen.queryByText("Blocked")).not.toBeInTheDocument();
+
+    // Block Personal Chrome again and Start Capture -> passes blockedWindows and persistentSources.
+    fireEvent.click(screen.getByRole("button", { name: /Personal Chrome/i }));
+    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start Capture" }));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("start_capture", {
+        request: expect.objectContaining({
+          targetMode: "windows",
+          blockedWindows: [
+            {
+              windowId: 1003,
+              appName: "Google Chrome",
+              title: "Personal Chrome",
+            },
+          ],
+          persistentSources: {
+            monitors: [],
+            apps: [{ appName: "Google Chrome" }],
+          },
+        }),
+      });
+    });
   });
 });
